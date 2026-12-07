@@ -53,10 +53,9 @@ public class CustomDomainController {
     public ResponseEntity<VerifyDomainResponse> verifyDomain(
         @PathVariable Long tenantId,
         @PathVariable Long websiteId,
-        @PathVariable Long domainId,
-        @RequestParam(defaultValue = "true") boolean simulatedSuccess
+        @PathVariable Long domainId
     ) {
-        VerifyDomainResponse response = customDomainService.verifyDomainOwnership(tenantId, domainId, simulatedSuccess);
+        VerifyDomainResponse response = customDomainService.verifyDomainOwnership(tenantId, domainId);
         return ResponseEntity.ok(response);
     }
 
@@ -64,10 +63,9 @@ public class CustomDomainController {
     public ResponseEntity<DomainVerificationResult> verifyDnsOwnership(
         @PathVariable Long tenantId,
         @PathVariable Long websiteId,
-        @PathVariable Long domainId,
-        @RequestParam(defaultValue = "true") boolean simulatedDnsMatch
+        @PathVariable Long domainId
     ) {
-        DomainVerificationResult result = tenantDomainVerificationService.verifyTenantDomain(tenantId, domainId, simulatedDnsMatch);
+        DomainVerificationResult result = tenantDomainVerificationService.verifyTenantDomain(tenantId, domainId);
         return ResponseEntity.ok(result);
     }
 

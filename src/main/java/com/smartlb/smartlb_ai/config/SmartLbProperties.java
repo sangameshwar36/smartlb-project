@@ -28,6 +28,28 @@ public class SmartLbProperties {
     private RegionProperties region = new RegionProperties();
     private BillingProperties billing = new BillingProperties();
     private CacheProperties cache = new CacheProperties();
+    private DomainVerificationProperties domainVerification = new DomainVerificationProperties();
+
+    /**
+     * Domain ownership verification for websites registered on the platform.
+     *
+     * <p>When enabled, a newly registered website receives a DNS TXT challenge token and
+     * the reverse proxy refuses to route traffic for its domain until the tenant has
+     * published {@code _smartlb-challenge.<domain> TXT "<token>"} and triggered verification.
+     * Domains ending in one of {@code exemptSuffixes} (reserved test / local names that no one
+     * can own publicly) are treated as verified immediately so local development keeps working.
+     */
+    @Getter
+    @Setter
+    public static class DomainVerificationProperties {
+        private boolean enabled = true;
+        private java.util.List<String> exemptSuffixes = new java.util.ArrayList<>(java.util.List.of(
+            "localhost", "local", "test", "example", "invalid",
+            "example.com", "example.net", "example.org"
+        ));
+        private String challengePrefix = "_smartlb-challenge";
+        private int dnsTimeoutMs = 3000;
+    }
 
     @Getter
     @Setter

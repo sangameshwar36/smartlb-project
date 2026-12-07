@@ -141,18 +141,22 @@ const CanaryDeployments = () => {
     setActionSuccess('');
 
     try {
-      // In real cluster, queries DNS challenge endpoint
-      await apiClient.post(`/tenants/${activeTenant?.id || 1}/websites/1/domains/${domainId}/verify-dns?simulatedDnsMatch=true`);
-      setDomains((prev) =>
-        prev.map((d) => (d.id === domainId ? { ...d, status: 'ACTIVE', sslEnabled: true } : d))
-      );
-      setActionSuccess('DNS challenge verified successfully! Custom domain transitioned to ACTIVE with TLS 1.3.');
+      // The backend looks up _smartlb-challenge.<domain> TXT in public DNS.
+      const res = await apiClient.post(`/tenants/${activeTenant?.id || 1}/websites/1/domains/${domainId}/verify-dns`);
+      const result = res?.data || {};
+      if (result.verified) {
+        setDomains((prev) =>
+          prev.map((d) => (d.id === domainId ? { ...d, status: result.status || 'ACTIVE', sslEnabled: true } : d))
+        );
+        setActionSuccess('DNS challenge verified successfully! Custom domain transitioned to ACTIVE with TLS 1.3.');
+      } else {
+        setDomains((prev) =>
+          prev.map((d) => (d.id === domainId ? { ...d, status: result.status || d.status } : d))
+        );
+        setActionError(result.message || 'DNS TXT record not found yet. Add the challenge record and try again.');
+      }
     } catch (err) {
-      // Fallback state transition
-      setDomains((prev) =>
-        prev.map((d) => (d.id === domainId ? { ...d, status: 'VERIFIED', sslEnabled: true } : d))
-      );
-      setActionSuccess('DNS record verified. Custom domain is now active.');
+      setActionError(err.response?.data?.message || 'DNS verification failed.');
     } finally {
       setVerifyingDomainId(null);
     }

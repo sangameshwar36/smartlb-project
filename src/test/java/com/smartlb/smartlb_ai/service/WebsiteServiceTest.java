@@ -19,13 +19,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -40,6 +43,15 @@ class WebsiteServiceTest {
     @Mock private RoutingPolicyRepository routingPolicyRepository;
     @Mock private TenantAccessValidator accessValidator;
     @Mock private com.smartlb.smartlb_ai.service.billing.QuotaEnforcementService quotaEnforcementService;
+
+    /** Fake public DNS: TXT record name -> values. */
+    private final Map<String, List<String>> dnsTxtRecords = new HashMap<>();
+
+    @Spy
+    private com.smartlb.smartlb_ai.service.domain.DomainOwnershipVerifier domainOwnershipVerifier =
+        new com.smartlb.smartlb_ai.service.domain.DomainOwnershipVerifier(
+            new com.smartlb.smartlb_ai.config.SmartLbProperties(),
+            (name, timeoutMs) -> dnsTxtRecords.getOrDefault(name, List.of()));
 
     @InjectMocks
     private WebsiteService websiteService;
@@ -159,5 +171,89 @@ class WebsiteServiceTest {
         websiteService.deleteWebsite(10L, 100L);
 
         verify(websiteRepository).delete(website);
+    }
+
+    private void stubCreate(String domain) {
+        when(accessValidator.verifyAndGetTenant(10L)).thenReturn(tenant);
+        when(websiteRepository.existsByDomain(domain)).thenReturn(false);
+        when(websiteRepository.save(any(Website.class))).thenAnswer(invocation -> {
+            Website w = invocation.getArgument(0);
+            w.setId(100L);
+            return w;
+        });
+        when(routingPolicyRepository.save(any(RoutingPolicy.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    @DisplayName("Registering a real public domain (e.g. google.com) leaves it unverified with a DNS challenge")
+    void createWebsite_publicDomain_requiresDnsVerification() {
+        stubCreate("google.com");
+
+        WebsiteResponse response = websiteService.createWebsite(10L,
+            new CreateWebsiteRequest("Not Mine", "google.com", null));
+
+        assertThat(response.domainVerified()).isFalse();
+        assertThat(response.verificationRecordName()).isEqualTo("_smartlb-challenge.google.com");
+        assertThat(response.verificationToken()).startsWith("smartlb-domain-verify=");
+    }
+
+    @Test
+    @DisplayName("Reserved local/test domains are exempt and verified immediately")
+    void createWebsite_exemptDomain_isVerifiedImmediately() {
+        stubCreate("demo.local");
+
+        WebsiteResponse response = websiteService.createWebsite(10L,
+            new CreateWebsiteRequest("Local Demo", "demo.local", null));
+
+        assertThat(response.domainVerified()).isTrue();
+        assertThat(response.verificationRecordName()).isNull();
+        assertThat(response.verificationToken()).isNull();
+    }
+
+    @Test
+    @DisplayName("verifyDomain stays pending while the TXT record is missing or wrong")
+    void verifyDomain_withoutTxtRecord_staysPending() {
+        website.setDomainVerified(false);
+        website.setVerificationToken("smartlb-domain-verify=abc123");
+        dnsTxtRecords.put("_smartlb-challenge.app.acme.com", List.of("smartlb-domain-verify=WRONG"));
+        when(accessValidator.verifyAndGetWebsite(10L, 100L)).thenReturn(website);
+
+        var result = websiteService.verifyDomain(10L, 100L);
+
+        assertThat(result.verified()).isFalse();
+        assertThat(result.verificationRecordName()).isEqualTo("_smartlb-challenge.app.acme.com");
+        assertThat(result.verificationToken()).isEqualTo("smartlb-domain-verify=abc123");
+        assertThat(website.isDomainVerified()).isFalse();
+    }
+
+    @Test
+    @DisplayName("verifyDomain marks the domain verified once the TXT record matches the token")
+    void verifyDomain_withMatchingTxtRecord_verifies() {
+        website.setDomainVerified(false);
+        website.setVerificationToken("smartlb-domain-verify=abc123");
+        dnsTxtRecords.put("_smartlb-challenge.app.acme.com", List.of("unrelated", "smartlb-domain-verify=abc123"));
+        when(accessValidator.verifyAndGetWebsite(10L, 100L)).thenReturn(website);
+        when(websiteRepository.save(any(Website.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = websiteService.verifyDomain(10L, 100L);
+
+        assertThat(result.verified()).isTrue();
+        assertThat(website.isDomainVerified()).isTrue();
+        assertThat(website.getDomainVerifiedAt()).isNotNull();
+        assertThat(website.getVerificationToken()).isNull();
+    }
+
+    @Test
+    @DisplayName("verifyDomain issues a token for grandfathered rows reset to unverified without one")
+    void verifyDomain_missingToken_issuesNewToken() {
+        website.setDomainVerified(false);
+        website.setVerificationToken(null);
+        when(accessValidator.verifyAndGetWebsite(10L, 100L)).thenReturn(website);
+
+        var result = websiteService.verifyDomain(10L, 100L);
+
+        assertThat(result.verified()).isFalse();
+        assertThat(result.verificationToken()).startsWith("smartlb-domain-verify=");
+        verify(websiteRepository).save(website);
     }
 }

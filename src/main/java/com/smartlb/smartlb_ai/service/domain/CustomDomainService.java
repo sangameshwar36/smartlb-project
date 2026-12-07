@@ -33,6 +33,13 @@ public class CustomDomainService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.smartlb.smartlb_ai.service.cache.DistributedCacheService cacheService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DomainOwnershipVerifier domainOwnershipVerifier;
+
+    public void setDomainOwnershipVerifier(DomainOwnershipVerifier domainOwnershipVerifier) {
+        this.domainOwnershipVerifier = domainOwnershipVerifier;
+    }
+
     @Value("${smartlb.ingress.cname-target:ingress.smartlb.ai}")
     private String ingressTarget;
 
@@ -90,11 +97,11 @@ public class CustomDomainService {
 
     /**
      * Verify domain ownership via DNS challenge.
-     * In production, queries public DNS resolver for _smartlb-challenge.<domain>
-     * TXT record.
+     * Queries public DNS for the _smartlb-challenge.<domain> TXT record and only
+     * activates the domain when it carries the expected verification token.
      */
     @Transactional
-    public VerifyDomainResponse verifyDomainOwnership(Long tenantId, Long domainId, boolean simulatedDnsMatch) {
+    public VerifyDomainResponse verifyDomainOwnership(Long tenantId, Long domainId) {
         tenantAccessValidator.verifyTenantAccess(tenantId);
 
         CustomDomain domain = customDomainRepository.findById(domainId)
@@ -106,9 +113,10 @@ public class CustomDomainService {
 
         Instant now = Instant.now();
 
-        // Perform DNS verification check (simulated in test / integrated with DNS
-        // resolver in cloud)
-        if (simulatedDnsMatch) {
+        // Look up _smartlb-challenge.<domain> TXT in public DNS. Fails closed if no verifier is wired.
+        boolean dnsMatch = domainOwnershipVerifier != null
+                && domainOwnershipVerifier.isTokenPublished(domain.getDomain(), domain.getVerificationToken());
+        if (dnsMatch) {
             domain.setStatus(DomainStatus.VERIFIED);
             domain.setVerifiedAt(now);
             domain.setLastError(null);

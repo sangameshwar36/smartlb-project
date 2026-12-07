@@ -3,6 +3,7 @@ package com.smartlb.smartlb_ai.controller;
 import com.smartlb.smartlb_ai.dto.CreateWebsiteRequest;
 import com.smartlb.smartlb_ai.dto.PageResponse;
 import com.smartlb.smartlb_ai.dto.UpdateWebsiteRequest;
+import com.smartlb.smartlb_ai.dto.WebsiteDomainVerificationResponse;
 import com.smartlb.smartlb_ai.dto.WebsiteResponse;
 import com.smartlb.smartlb_ai.service.WebsiteService;
 import jakarta.validation.Valid;
@@ -56,6 +57,14 @@ public class WebsiteController {
         @Valid @RequestBody UpdateWebsiteRequest request
     ) {
         return ResponseEntity.ok(websiteService.updateWebsite(tenantId, websiteId, request));
+    }
+
+    @PostMapping("/{websiteId}/verify-domain")
+    public ResponseEntity<WebsiteDomainVerificationResponse> verifyDomain(
+        @PathVariable Long tenantId,
+        @PathVariable Long websiteId
+    ) {
+        return ResponseEntity.ok(websiteService.verifyDomain(tenantId, websiteId));
     }
 
     @DeleteMapping("/{websiteId}")

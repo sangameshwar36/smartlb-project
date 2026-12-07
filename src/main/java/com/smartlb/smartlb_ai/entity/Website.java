@@ -58,6 +58,29 @@ public class Website {
     @Builder.Default
     private WebsiteStatus status = WebsiteStatus.ACTIVE;
 
+    /**
+     * Whether the tenant has proven control of {@link #domain} (DNS TXT challenge), or the
+     * domain is exempt from verification. The reverse proxy only routes traffic for a
+     * website's primary domain when this is true.
+     *
+     * <p>Rows that existed before verification was introduced default to true (grandfathered).
+     * New websites created through {@code WebsiteService} or the declarative IaC sync set this
+     * explicitly from {@code DomainOwnershipVerifier}.
+     */
+    @Column(name = "domain_verified", nullable = false)
+    @org.hibernate.annotations.ColumnDefault("true")
+    @Builder.Default
+    private boolean domainVerified = true;
+
+    /**
+     * DNS TXT challenge value the tenant must publish at {@code _smartlb-challenge.<domain>}.
+     */
+    @Column(name = "verification_token", length = 100)
+    private String verificationToken;
+
+    @Column(name = "domain_verified_at")
+    private Instant domainVerifiedAt;
+
     @Column(name = "allow_websockets", nullable = false)
     @Builder.Default
     private boolean allowWebSockets = true;
