@@ -46,7 +46,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Compute Release & Commit Tags
         id: meta
@@ -147,7 +147,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Make Scripts Executable
         run: chmod +x scripts/deploy/*.sh scripts/docker/*.sh scripts/infra/*.sh || true
@@ -176,7 +176,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Make Scripts Executable
         run: chmod +x scripts/deploy/*.sh scripts/docker/*.sh scripts/infra/*.sh || true
