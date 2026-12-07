@@ -1,0 +1,24 @@
+# ==============================================================================
+# SMARTLB-AI REGIONAL HELM OVERLAY: AP-SOUTH-1 (MUMBAI)
+# ==============================================================================
+global:
+  environment: prod
+  region: ap-south-1
+  domain: ap-south-1.smartlb.ai
+  ingressClass: alb
+
+federation:
+  enabled: true
+  clusterId: ap-south-1
+  regionName: "Asia Pacific (Mumbai)"
+  syncIntervalSeconds: 5
+  gossipPort: 8080
+  peerEndpoints:
+    - "https://us-east-1.federation.smartlb.ai/api/v1/federation/sync"
+    - "https://eu-central-1.federation.smartlb.ai/api/v1/federation/sync"
+
+backend:
+  replicaCount: 3
+  env:
+    springProfilesActive: "prod,federation"
+    currentRegionId: "ap-south-1"

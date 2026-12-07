@@ -1,0 +1,5 @@
+aws_region   = "us-east-1"
+project_name = "smartlb-ai"
+environment  = "staging"
+domain_name  = "staging.smartlb.ai"
+

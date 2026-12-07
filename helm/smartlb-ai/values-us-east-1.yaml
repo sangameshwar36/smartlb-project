@@ -1,0 +1,24 @@
+# ==============================================================================
+# SMARTLB-AI REGIONAL HELM OVERLAY: US-EAST-1 (N. VIRGINIA)
+# ==============================================================================
+global:
+  environment: prod
+  region: us-east-1
+  domain: us-east-1.smartlb.ai
+  ingressClass: alb
+
+federation:
+  enabled: true
+  clusterId: us-east-1
+  regionName: "US East (N. Virginia)"
+  syncIntervalSeconds: 5
+  gossipPort: 8080
+  peerEndpoints:
+    - "https://eu-central-1.federation.smartlb.ai/api/v1/federation/sync"
+    - "https://ap-south-1.federation.smartlb.ai/api/v1/federation/sync"
+
+backend:
+  replicaCount: 3
+  env:
+    springProfilesActive: "prod,federation"
+    currentRegionId: "us-east-1"

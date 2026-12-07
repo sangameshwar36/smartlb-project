@@ -1,0 +1,36 @@
+global:
+  environment: prod
+  cloudProvider: gcp
+  region: us-central1
+  domain: gcp.smartlb.ai
+  ingressClass: gce
+
+serviceAccount:
+  create: true
+  name: smartlb-backend-gsa
+  annotations:
+    iam.gke.io/gcp-service-account: "smartlb-backend@smartlb-ai-prod.iam.gserviceaccount.com"
+
+backend:
+  replicaCount: 3
+  env:
+    springProfilesActive: prod,gcp
+    corsAllowedOrigins: "https://gcp.smartlb.ai,https://app.smartlb.ai"
+    cloudProvider: GCP
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 2048Mi
+    requests:
+      cpu: 500m
+      memory: 1024Mi
+
+frontend:
+  replicaCount: 3
+  env:
+    VITE_CLOUD_PROVIDER: GCP
+
+otelCollector:
+  enabled: true
+  exporter:
+    endpoint: "http://otel-collector:4318"

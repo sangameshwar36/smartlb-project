@@ -1,0 +1,59 @@
+{
+  "model_version": "1.0.0",
+  "algorithm": "HistGradientBoosting",
+  "trained_at": "2026-10-14T13:07:57.475907+00:00",
+  "feature_columns": [
+    "lag_1",
+    "lag_2",
+    "lag_3",
+    "lag_4",
+    "lag_5",
+    "rolling_mean_3",
+    "rolling_mean_5",
+    "trend",
+    "hour_of_day",
+    "day_of_week"
+  ],
+  "dataset_info": {
+    "is_synthetic": true,
+    "days": 7,
+    "interval_seconds": 60,
+    "train_samples": 7052,
+    "val_samples": 1511,
+    "test_samples": 1512,
+    "train_start": "2026-10-07T13:12:56.450527+00:00",
+    "train_end": "2026-10-12T10:43:56.450527+00:00"
+  },
+  "validation_comparison": {
+    "LastObservationBaseline": {
+      "mae": 1.5291,
+      "rmse": 3.5603,
+      "r2": 0.6717,
+      "mape_pct": 18.39
+    },
+    "MovingAverageBaseline": {
+      "mae": 1.2372,
+      "rmse": 2.7299,
+      "r2": 0.807,
+      "mape_pct": 15.21
+    },
+    "HistGradientBoosting": {
+      "mae": 1.1928,
+      "rmse": 2.6468,
+      "r2": 0.8186,
+      "mape_pct": 14.57
+    },
+    "RandomForest": {
+      "mae": 1.2101,
+      "rmse": 2.7039,
+      "r2": 0.8106,
+      "mape_pct": 14.99
+    }
+  },
+  "test_metrics": {
+    "mae": 1.2405,
+    "rmse": 3.1823,
+    "r2": 0.7637,
+    "mape_pct": 14.71
+  }
+}

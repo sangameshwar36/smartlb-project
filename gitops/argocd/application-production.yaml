@@ -1,0 +1,45 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: smartlb-ai-production
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  labels:
+    app.kubernetes.io/name: smartlb-ai
+    app.kubernetes.io/instance: smartlb-ai-production
+    app.kubernetes.io/managed-by: argocd
+    environment: production
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/smartlb/smartlb-ai.git
+    targetRevision: main
+    path: helm/smartlb-ai
+    helm:
+      valueFiles:
+        - values.yaml
+        - values-prod.yaml
+        - ../../gitops/environments/production/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: smartlb-prod
+  syncPolicy:
+    # Production enforces manual sync approval or controlled synchronization windows
+    syncOptions:
+      - CreateNamespace=true
+      - PruneLast=true
+      - ApplyOutOfSyncOnly=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 5m
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas # Allows HPA to manage production replica counts without Git drift
+

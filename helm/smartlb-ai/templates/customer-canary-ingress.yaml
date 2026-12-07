@@ -1,0 +1,65 @@
+{{- if and .Values.canary .Values.canary.enabled -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "smartlb-ai.fullname" . }}-customer-canary-ingress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "smartlb-ai.labels" . | nindent 4 }}
+    app.kubernetes.io/traffic-type: customer-canary
+  annotations:
+    kubernetes.io/ingress.class: {{ .Values.global.ingressClass | default "alb" }}
+    alb.ingress.kubernetes.io/group.name: smartlb-customer-ingress-group
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=300,routing.http2.enabled=true
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/websocket-services: {{ include "smartlb-ai.fullname" . }}-backend-canary
+    # Canary Traffic Splitting Annotations (NGINX + AWS ALB compatible)
+    nginx.ingress.kubernetes.io/canary: "true"
+    nginx.ingress.kubernetes.io/canary-weight: {{ .Values.canary.weight | default 0 | quote }}
+    nginx.ingress.kubernetes.io/canary-by-header: {{ .Values.canary.headerName | default "X-SmartLB-Canary" | quote }}
+    nginx.ingress.kubernetes.io/canary-by-header-value: {{ .Values.canary.headerValue | default "true" | quote }}
+    {{- if .Values.customerIngress.certificateArn }}
+    alb.ingress.kubernetes.io/certificate-arn: {{ .Values.customerIngress.certificateArn | quote }}
+    {{- end }}
+    {{- with .Values.customerIngress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.global.ingressClass | default "alb" }}
+  rules:
+    - host: {{ .Values.customerIngress.wildcardHost | default "*.smartlb.ai" | quote }}
+      http:
+        paths:
+          - path: /proxy
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "smartlb-ai.fullname" . }}-backend-canary
+                port:
+                  number: 8080
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "smartlb-ai.fullname" . }}-backend-canary
+                port:
+                  number: 8080
+    {{- range .Values.customerIngress.customHosts }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "smartlb-ai.fullname" $ }}-backend-canary
+                port:
+                  number: 8080
+    {{- end }}
+{{- end }}

@@ -1,0 +1,19 @@
+# Pre-commit configuration for SmartLB-AI
+# Enforces automated security scans, credential detection, and linting
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: ['--unsafe']
+      - id: check-json
+      - id: check-added-large-files
+        args: ['--maxkb=1024']
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.18.4
+    hooks:
+      - id: gitleaks
+        args: ['protect', '--verbose', '--redact', '--config=.gitleaks.toml']

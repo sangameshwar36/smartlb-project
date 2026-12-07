@@ -1,0 +1,17 @@
+apiVersion: v2
+name: smartlb-ai
+description: Enterprise Helm Chart for SmartLB-AI - AI-Driven Multi-Tenant Load Balancer as a Service
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+maintainers:
+  - name: SmartLB DevOps Team
+    email: devops@smartlb.ai
+keywords:
+  - load-balancer
+  - ai
+  - multi-tenant
+  - lbaas
+  - spring-boot
+  - react
+

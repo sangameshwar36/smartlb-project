@@ -1,0 +1,144 @@
+global:
+  environment: prod
+  region: us-east-1
+  domain: smartlb.ai
+  ingressClass: alb
+
+serviceAccount:
+  create: true
+  name: smartlb-backend-sa
+  annotations:
+    eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/smartlb-ai-prod-backend-irsa-role"
+
+backend:
+  replicaCount: 3
+  image:
+    repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/smartlb-ai/prod/backend
+    tag: prod-v1.0.0
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 2048Mi
+    requests:
+      cpu: 500m
+      memory: 1024Mi
+  env:
+    springProfilesActive: prod
+    corsAllowedOrigins: "https://smartlb.ai,https://app.smartlb.ai"
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 12
+    targetCPUUtilizationPercentage: 65
+
+frontend:
+  replicaCount: 3
+  image:
+    repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/smartlb-ai/prod/frontend
+    tag: prod-v1.0.0
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+
+mlService:
+  replicaCount: 2
+  image:
+    repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/smartlb-ai/prod/ml-service
+    tag: prod-v1.0.0
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 2048Mi
+    requests:
+      cpu: 500m
+      memory: 512Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+
+ingress:
+  enabled: true
+  annotations:
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:us-east-1:123456789012:certificate/smartlb-prod-cert"
+    alb.ingress.kubernetes.io/wafv2-acl-arn: "arn:aws:wafv2:us-east-1:123456789012:regional/webacl/smartlb-prod-waf"
+  hosts:
+    - host: smartlb.ai
+      paths:
+        - path: /api
+          pathType: Prefix
+          serviceName: smartlb-backend
+          servicePort: 8080
+        - path: /
+          pathType: Prefix
+          serviceName: smartlb-frontend
+          servicePort: 80
+
+pdb:
+  enabled: true
+  minAvailable: 2
+
+externalSecrets:
+  enabled: true
+  secretStore:
+    name: "smartlb-aws-secretsmanager"
+    region: "us-east-1"
+  targetSecretName: "smartlb-production-secrets"
+
+resourceQuota:
+  enabled: true
+  hard:
+    requests.cpu: "16"
+    requests.memory: 32Gi
+    limits.cpu: "32"
+    limits.memory: 64Gi
+    pods: "50"
+    services: "20"
+
+limitRange:
+  enabled: true
+  default:
+    cpu: "1000m"
+    memory: "1Gi"
+  defaultRequest:
+    cpu: "250m"
+    memory: "256Mi"
+  max:
+    cpu: "4"
+    memory: "8Gi"
+  min:
+    cpu: "100m"
+    memory: "128Mi"
+
+canary:
+  enabled: true
+  weight: 0 # Managed dynamically by canary-promote.sh and CanaryEvaluationService
+  headerName: "X-SmartLB-Canary"
+  headerValue: "true"
+  replicas: 2
+  image:
+    repository: "ghcr.io/smartlb/backend"
+    tag: "v1.1.0-canary"
+    pullPolicy: IfNotPresent
+
+
+
+

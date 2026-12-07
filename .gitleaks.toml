@@ -1,0 +1,43 @@
+title = "SmartLB-AI Gitleaks Detection Profile"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Global allowlist for example and mock files"
+paths = [
+    '''\.env\.example$''',
+    '''pom\.xml$''',
+    '''src/test/resources/application\.yml$''',
+    '''JwtKeyRotationAndSecurityValidationTest\.java$''',
+    '''ProductionSecurityValidatorTest\.java$''',
+    '''JwtTokenProviderTest\.java$'''
+]
+
+[[rules]]
+id = "smartlb-jwt-secret"
+description = "Detected potential SmartLB JWT signing secret"
+regex = '''(?i)(jwt_secret|jwtSecret|previousSecret)\s*[:=]\s*["']?([A-Za-z0-9+/]{32,}={0,2})["']?'''
+secretGroup = 2
+entropy = 3.5
+keywords = ["jwt_secret", "jwtSecret", "previousSecret"]
+
+[[rules]]
+id = "smartlb-stripe-secret"
+description = "Detected Stripe API Key or Webhook Secret"
+regex = '''(?i)(sk_live_[0-9a-zA-Z]{24}|whsec_[0-9a-zA-Z]{32})'''
+secretGroup = 1
+keywords = ["sk_live", "whsec"]
+
+[[rules]]
+id = "smartlb-razorpay-secret"
+description = "Detected Razorpay API Key or Secret"
+regex = '''(?i)(rzp_live_[0-9a-zA-Z]{14}|razorpay_secret)'''
+keywords = ["rzp_live", "razorpay"]
+
+[[rules]]
+id = "smartlb-database-password"
+description = "Detected hardcoded production database password assignment"
+regex = '''(?i)(spring_datasource_password|db_pass|postgres_password)\s*[:=]\s*["']?([^$\s"']{8,})["']?'''
+secretGroup = 2
+keywords = ["spring_datasource_password", "db_pass", "postgres_password"]

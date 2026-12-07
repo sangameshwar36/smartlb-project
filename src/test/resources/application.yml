@@ -1,0 +1,47 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;MODE=PostgreSQL
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+
+# JWT secret for tests only — not a real production secret
+app:
+  jwt:
+    secret: dGVzdC1zZWNyZXQta2V5LXRoYXQtaXMtbG9uZy1lbm91Z2gtZm9yLXNoYTI1Ng==
+    expiration-ms: 3600000
+
+logging:
+  level:
+    root: WARN
+    com.smartlb: INFO
+
+smartlb:
+  proxy:
+    enabled: true
+    request-timeout-ms: 3000
+    connect-timeout-ms: 1000
+    allow-private-targets: true
+  health-check:
+    enabled: false
+    interval-ms: 60000
+    connect-timeout-ms: 1000
+    response-timeout-ms: 1000
+    failure-threshold: 3
+    recovery-threshold: 2
+    path: /health
+    allow-private-targets: true
+  telemetry:
+    enabled: true
+    aggregation-interval-ms: 60000
+    retention-days: 7
+    max-query-window-minutes: 1440
+

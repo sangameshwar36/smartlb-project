@@ -1,0 +1,239 @@
+# Enterprise Multi-Node Production Docker Compose Configuration for SmartLB-AI
+# Phase 5.14: High Availability, Distributed Coordination & Disaster Recovery
+
+services:
+  # ---------------------------------------------------------------------------
+  # 1. Persistent Relational Storage (PostgreSQL 16)
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: smartlb-postgres-prod
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-smartlb}
+      POSTGRES_USER: ${POSTGRES_USER:-smartlb_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-smartlb_user} -d ${POSTGRES_DB:-smartlb}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2048M
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    networks:
+      - internal-net
+
+  # ---------------------------------------------------------------------------
+  # 2. Distributed State Store & Cache (Redis 7)
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: smartlb-redis-prod
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.2'
+          memory: 128M
+    networks:
+      - internal-net
+
+  # ---------------------------------------------------------------------------
+  # 3. Workload Prediction & ML Service (FastAPI / Scikit-learn)
+  # ---------------------------------------------------------------------------
+  ml-service:
+    build:
+      context: ./ml-service
+      dockerfile: Dockerfile
+    container_name: smartlb-ml-prod
+    environment:
+      - PORT=8000
+      - PYTHONUNBUFFERED=1
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1024M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+    networks:
+      - internal-net
+
+  # ---------------------------------------------------------------------------
+  # 4. Backend Replica 1 (Spring Boot 3.4 / Java 21)
+  # ---------------------------------------------------------------------------
+  backend-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: smartlb-backend-1-prod
+    environment:
+      - SPRING_PROFILES_ACTIVE=prod
+      - SERVER_PORT=8080
+      - SMARTLB_NODE_ID=smartlb-node-1
+      - SMARTLB_ML_SERVICE_URL=http://ml-service:8000
+      - SPRING_DATASOURCE_URL=${SPRING_DATASOURCE_URL:-jdbc:postgresql://postgres:5432/smartlb}
+      - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME:-smartlb_user}
+      - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_PREVIOUS_SECRET=${JWT_PREVIOUS_SECRET:-}
+      - JWT_EXPIRATION_MS=${JWT_EXPIRATION_MS:-900000}
+      - SMARTLB_PROXY_ENABLED=true
+      - SMARTLB_HEALTH_CHECK_ENABLED=true
+      - SMARTLB_TELEMETRY_ENABLED=true
+      - SMARTLB_SLA_ENABLED=true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ml-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 35s
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2048M
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    networks:
+      - internal-net
+
+  # ---------------------------------------------------------------------------
+  # 5. Backend Replica 2 (Spring Boot 3.4 / Java 21)
+  # ---------------------------------------------------------------------------
+  backend-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: smartlb-backend-2-prod
+    environment:
+      - SPRING_PROFILES_ACTIVE=prod
+      - SERVER_PORT=8080
+      - SMARTLB_NODE_ID=smartlb-node-2
+      - SMARTLB_ML_SERVICE_URL=http://ml-service:8000
+      - SPRING_DATASOURCE_URL=${SPRING_DATASOURCE_URL:-jdbc:postgresql://postgres:5432/smartlb}
+      - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME:-smartlb_user}
+      - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_PREVIOUS_SECRET=${JWT_PREVIOUS_SECRET:-}
+      - JWT_EXPIRATION_MS=${JWT_EXPIRATION_MS:-900000}
+      - SMARTLB_PROXY_ENABLED=true
+      - SMARTLB_HEALTH_CHECK_ENABLED=true
+      - SMARTLB_TELEMETRY_ENABLED=true
+      - SMARTLB_SLA_ENABLED=true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ml-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 35s
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2048M
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    networks:
+      - internal-net
+
+  # ---------------------------------------------------------------------------
+  # 6. Edge Ingress Load Balancer & Frontend (Nginx Alpine)
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: smartlb-frontend-edge-prod
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      backend-1:
+        condition: service_healthy
+      backend-2:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+    networks:
+      - internal-net
+      - public-net
+
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local
+
+networks:
+  public-net:
+    driver: bridge
+  internal-net:
+    driver: bridge
+    internal: true

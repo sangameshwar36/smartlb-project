@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: smartlb-config
+  namespace: smartlb-system
+  labels:
+    app.kubernetes.io/name: smartlb-ai
+data:
+  SPRING_PROFILES_ACTIVE: "prod"
+  SERVER_PORT: "8080"
+  SMARTLB_ML_SERVICE_URL: "http://smartlb-ml-service.smartlb-system.svc.cluster.local:8000"
+  SMARTLB_PROXY_ENABLED: "true"
+  SMARTLB_PROXY_REQUEST_TIMEOUT_MS: "10000"
+  SMARTLB_PROXY_CONNECT_TIMEOUT_MS: "5000"
+  SMARTLB_HEALTH_CHECK_ENABLED: "true"
+  SMARTLB_HEALTH_CHECK_INTERVAL_MS: "10000"
+  SMARTLB_TELEMETRY_ENABLED: "true"
+  SMARTLB_SLA_ENABLED: "true"
+  SMARTLB_SCALING_ENABLED: "true"
+  SMARTLB_SCALING_ADAPTER: "simulation"
+

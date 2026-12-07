@@ -1,0 +1,228 @@
+global:
+  environment: dev
+  region: us-east-1
+  domain: dev.smartlb.ai
+  ingressClass: alb
+
+# Service Account & IRSA
+serviceAccount:
+  create: true
+  name: smartlb-backend-sa
+  annotations: {} # Populated per environment with IAM role ARN
+
+# Spring Boot Backend Service
+backend:
+  replicaCount: 2
+  image:
+    repository: smartlb-local/backend
+    tag: dev-v1.0.0
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8080
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1024Mi
+    requests:
+      cpu: 250m
+      memory: 512Mi
+  env:
+    springProfilesActive: prod
+    serverPort: 8080
+    corsAllowedOrigins: "https://dev.smartlb.ai"
+  probes:
+    startup:
+      path: /actuator/health/liveness
+      initialDelaySeconds: 20
+      periodSeconds: 10
+      failureThreshold: 10
+    liveness:
+      path: /actuator/health/liveness
+      periodSeconds: 15
+      failureThreshold: 3
+    readiness:
+      path: /actuator/health/readiness
+      periodSeconds: 10
+      failureThreshold: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+
+# React Frontend Service
+frontend:
+  replicaCount: 2
+  image:
+    repository: smartlb-local/frontend
+    tag: dev-v1.0.0
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 80
+  resources:
+    limits:
+      cpu: 250m
+      memory: 256Mi
+    requests:
+      cpu: 50m
+      memory: 64Mi
+  probes:
+    liveness:
+      path: /healthz
+      periodSeconds: 15
+    readiness:
+      path: /healthz
+      periodSeconds: 10
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 80
+
+# Python ML Prediction Service (Strictly internal ClusterIP)
+mlService:
+  replicaCount: 1
+  image:
+    repository: smartlb-local/ml-service
+    tag: dev-v1.0.0
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8000
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1024Mi
+    requests:
+      cpu: 200m
+      memory: 256Mi
+  probes:
+    liveness:
+      path: /health
+      periodSeconds: 20
+    readiness:
+      path: /health
+      periodSeconds: 10
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 75
+
+# Ingress Configuration (AWS ALB Controller)
+ingress:
+  enabled: false
+  annotations:
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
+  hosts:
+    - host: dev.smartlb.ai
+      paths:
+        - path: /api
+          pathType: Prefix
+          serviceName: smartlb-backend
+          servicePort: 8080
+        - path: /
+          pathType: Prefix
+          serviceName: smartlb-frontend
+          servicePort: 80
+
+# Production Separated Ingress: Platform Traffic vs Customer Website Traffic
+platformIngress:
+  enabled: true
+  portalHost: "app.smartlb.ai"
+  apiHost: "api.smartlb.ai"
+  certificateArn: "arn:aws:acm:us-east-1:123456789012:certificate/platform-cert-id"
+  annotations:
+    alb.ingress.kubernetes.io/security-groups: "sg-platform-alb"
+
+customerIngress:
+  enabled: true
+  wildcardHost: "*.smartlb.ai"
+  certificateArn: "arn:aws:acm:us-east-1:123456789012:certificate/customer-wildcard-cert-id"
+  customHosts: []
+  annotations:
+    alb.ingress.kubernetes.io/security-groups: "sg-customer-alb"
+
+# Pod Disruption Budget
+pdb:
+  enabled: true
+  minAvailable: 1
+
+# Database Configuration (AWS RDS Managed Service)
+database:
+  host: "postgres-host"
+  port: 5432
+  name: "smartlb"
+  username: "smartlb_admin"
+  secretName: "smartlb-db-credentials"
+
+# Cache Configuration (AWS ElastiCache Redis Managed Service)
+redis:
+  host: "redis-host"
+  port: 6379
+  secretName: "smartlb-redis-credentials"
+
+# External Secrets Operator (AWS Secrets Manager via IRSA)
+externalSecrets:
+  enabled: false
+  secretStore:
+    name: "smartlb-aws-secretsmanager"
+    region: "us-east-1"
+  targetSecretName: "smartlb-production-secrets"
+  refreshInterval: "1h"
+  remoteKeys:
+    jwtSecret: "smartlb/prod/jwt-secret"
+    dbPassword: "smartlb/prod/db-password"
+    redisPassword: "smartlb/prod/redis-password"
+    stripeApiKey: "smartlb/prod/stripe-api-key"
+    stripeWebhookSecret: "smartlb/prod/stripe-webhook-secret"
+    razorpayKeySecret: "smartlb/prod/razorpay-key-secret"
+
+# Resource Governance & Quotas
+resourceQuota:
+  enabled: true
+  hard:
+    requests.cpu: "8"
+    requests.memory: 16Gi
+    limits.cpu: "16"
+    limits.memory: 32Gi
+    pods: "20"
+    services: "10"
+
+limitRange:
+  enabled: true
+  default:
+    cpu: "500m"
+    memory: "512Mi"
+  defaultRequest:
+    cpu: "100m"
+    memory: "128Mi"
+  max:
+    cpu: "2"
+    memory: "4Gi"
+  min:
+    cpu: "50m"
+    memory: "64Mi"
+
+# Canary Deployment & Progressive Traffic Splitting
+canary:
+  enabled: false
+  weight: 0 # Canary traffic weight: 0 -> 5 -> 20 -> 50 -> 100
+  headerName: "X-SmartLB-Canary"
+  headerValue: "true"
+  replicas: 2
+  image:
+    repository: "smartlb/backend"
+    tag: "canary-latest"
+    pullPolicy: IfNotPresent
+
+
+
+

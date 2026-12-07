@@ -1,0 +1,43 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: smartlb-ml-isolation
+  namespace: smartlb-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: smartlb-ml-service
+  policyTypes:
+    - Ingress
+  ingress:
+    # Allow ML traffic strictly from backend pods
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: smartlb-backend
+      ports:
+        - protocol: TCP
+          port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: smartlb-backend-isolation
+  namespace: smartlb-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: smartlb-backend
+  policyTypes:
+    - Ingress
+  ingress:
+    # Allow API traffic from ingress and frontend pods
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: smartlb-frontend
+        - namespaceSelector: {}
+      ports:
+        - protocol: TCP
+          port: 8080
+

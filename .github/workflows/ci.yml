@@ -1,0 +1,213 @@
+name: SmartLB-AI Continuous Integration
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ----------------------------------------------------------------------------
+  # JOB 1: Security, Secret Detection & Infrastructure as Code (IaC) Linting
+  # ----------------------------------------------------------------------------
+  security-and-lint:
+    name: Secret Detection & IaC Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks Secret Scanner
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        continue-on-error: true
+
+      - name: Scan Repository for Unmasked Secrets & Hardcoded Credentials
+        run: |
+          echo "Scanning repository for plain credentials and private keys..."
+          ! git grep -E "(BEGIN RSA PRIVATE KEY|BEGIN OPENSSH PRIVATE KEY|password:\s*npg_)" \
+            -- ':(exclude).env.example' ':(exclude)application.yml' ':(exclude)*.md'
+          echo "✔ No raw secrets found in unexcluded source tracks."
+
+      - name: Validate Docker Compose Configurations
+        run: |
+          docker compose -f docker-compose.yml config > /dev/null
+          docker compose -f docker-compose.prod.yml config > /dev/null
+          echo "✔ Docker Compose syntax and variable bindings validated."
+
+      - name: Set up Helm & Lint Charts
+        uses: azure/setup-helm@v4
+        with:
+          version: 'v3.14.0'
+      - name: Run Helm Lint
+        run: |
+          helm lint helm/smartlb-ai
+          helm lint helm/smartlb-ai --values helm/smartlb-ai/values-prod.yaml
+          echo "✔ Helm charts successfully validated against Kubernetes standards."
+
+  # ----------------------------------------------------------------------------
+  # JOB 2: Backend Build, Static Analysis & Integration Tests (Java 21)
+  # ----------------------------------------------------------------------------
+  backend-test:
+    name: Backend Build & Test Suite (Java 21)
+    runs-on: ubuntu-latest
+    needs: [security-and-lint]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up OpenJDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+
+      - name: Grant Execute Permission to Maven Wrapper
+        run: chmod +x mvnw
+
+      - name: Compile Backend & Validate Dependencies
+        run: ./mvnw clean compile -B
+
+      - name: Run Backend Unit & Integration Tests
+        run: ./mvnw test -B
+        env:
+          SPRING_PROFILES_ACTIVE: test
+
+      - name: Generate CycloneDX Software Bill of Materials (SBOM)
+        run: ./mvnw org.cyclonedx:cyclonedx-maven-plugin:2.8.0:makeAggregateBom -B -DskipTests
+        continue-on-error: true
+
+      - name: Archive CycloneDX SBOM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-cyclonedx-sbom
+          path: target/bom.json
+          retention-days: 14
+
+      - name: Archive Surefire Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          retention-days: 7
+
+  # ----------------------------------------------------------------------------
+  # JOB 3: Frontend Validation, Test & Production Bundle (Node 22)
+  # ----------------------------------------------------------------------------
+  frontend-test:
+    name: Frontend Build & Test Suite (Node 22)
+    runs-on: ubuntu-latest
+    needs: [security-and-lint]
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Frontend Dependencies
+        run: npm ci
+
+      - name: Run Frontend Vitest Suite
+        run: npm test
+
+      - name: Run Production Bundle Build (Vite)
+        run: npm run build
+
+      - name: Validate Production Build Output
+        run: |
+          test -f dist/index.html || { echo "dist/index.html missing!"; exit 1; }
+          echo "✔ Frontend production bundle generated successfully."
+
+      - name: Upload Frontend Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist/
+          retention-days: 7
+
+  # ----------------------------------------------------------------------------
+  # JOB 4: Python ML Service Validation (Python 3.12)
+  # ----------------------------------------------------------------------------
+  ml-service-test:
+    name: ML Service Test Suite (Python 3.12)
+    runs-on: ubuntu-latest
+    needs: [security-and-lint]
+
+    defaults:
+      run:
+        working-directory: ml-service
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Pipeline Artifact Generation
+        run: python -m src.pipeline
+
+      - name: Run Pytest Test Suite
+        run: pytest -v tests/
+
+  # ----------------------------------------------------------------------------
+  # JOB 5: Container Image Build & Vulnerability Scan (Trivy)
+  # ----------------------------------------------------------------------------
+  container-scan:
+    name: Container Build & Vulnerability Scanning (Trivy)
+    runs-on: ubuntu-latest
+    needs: [backend-test, frontend-test, ml-service-test]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Backend Image Locally
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          load: true
+          tags: smartlb-backend:ci-test
+
+      - name: Scan Backend Image with Trivy
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: 'smartlb-backend:ci-test'
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL'

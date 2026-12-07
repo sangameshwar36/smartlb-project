@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: smartlb-system
+  labels:
+    app.kubernetes.io/name: smartlb-ai
+    app.kubernetes.io/part-of: smartlb-platform
+

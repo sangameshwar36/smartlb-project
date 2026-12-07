@@ -1,0 +1,67 @@
+# ==============================================================================
+# SmartLB-AI: GitOps Staging Environment Values Override
+# ==============================================================================
+global:
+  environment: staging
+  region: us-east-1
+  domain: staging.smartlb.ai
+  ingressClass: alb
+
+backend:
+  replicaCount: 2
+  image:
+    repository: ghcr.io/smartlb/smartlb-ai/backend
+    tag: staging-latest
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1024Mi
+    requests:
+      cpu: 250m
+      memory: 512Mi
+  env:
+    springProfilesActive: staging
+    corsAllowedOrigins: "https://staging.smartlb.ai,https://app.staging.smartlb.ai"
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 75
+
+frontend:
+  replicaCount: 2
+  image:
+    repository: ghcr.io/smartlb/smartlb-ai/frontend
+    tag: staging-latest
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 250m
+      memory: 256Mi
+    requests:
+      cpu: 50m
+      memory: 64Mi
+  autoscaling:
+    enabled: false
+
+mlService:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/smartlb/smartlb-ai/ml-service
+    tag: staging-latest
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1024Mi
+    requests:
+      cpu: 250m
+      memory: 256Mi
+  autoscaling:
+    enabled: false
+
+pdb:
+  enabled: true
+  minAvailable: 1
+

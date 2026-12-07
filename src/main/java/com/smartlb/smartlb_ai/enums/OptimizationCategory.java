@@ -1,0 +1,11 @@
+package com.smartlb.smartlb_ai.enums;
+
+public enum OptimizationCategory {
+    OVERPROVISIONED_COMPUTE,
+    EXCESSIVE_MIN_REPLICAS,
+    IDLE_CONTAINERS,
+    UNEVEN_REGIONAL_DISTRIBUTION,
+    MONITORING_RETENTION_EXCESS,
+    STORAGE_OPTIMIZATION
+}
+

@@ -1,0 +1,10 @@
+package com.smartlb.smartlb_ai.enums;
+
+public enum SecurityEventType {
+    FAILED_LOGIN_SPIKE,
+    UNAUTHORIZED_ACCESS_ATTEMPT,
+    PRIVILEGE_ESCALATION_ATTEMPT,
+    CROSS_TENANT_VIOLATION,
+    SUSPICIOUS_PAYMENT_ACTIVITY,
+    POLICY_VIOLATION
+}

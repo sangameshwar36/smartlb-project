@@ -1,0 +1,46 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: smartlb-ingress
+  namespace: smartlb-system
+  annotations:
+    kubernetes.io/ingress.class: "nginx"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "15m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "5"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+spec:
+  tls:
+    - hosts:
+        - smartlb.example.com
+      secretName: smartlb-tls-cert
+  rules:
+    - host: smartlb.example.com
+      http:
+        paths:
+          # Route management API requests directly to the Spring Boot backend
+          - path: /api/v1
+            pathType: Prefix
+            backend:
+              service:
+                name: smartlb-backend
+                port:
+                  number: 8080
+          # Route load-balanced client proxy traffic directly to the backend
+          - path: /proxy
+            pathType: Prefix
+            backend:
+              service:
+                name: smartlb-backend
+                port:
+                  number: 8080
+          # Route all other dashboard traffic to the Nginx frontend SPA
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: smartlb-frontend
+                port:
+                  number: 80
+

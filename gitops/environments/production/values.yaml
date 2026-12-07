@@ -1,0 +1,73 @@
+# ==============================================================================
+# SmartLB-AI: GitOps Production Environment Values Override
+# ==============================================================================
+global:
+  environment: prod
+  region: us-east-1
+  domain: smartlb.ai
+  ingressClass: alb
+
+backend:
+  replicaCount: 3
+  image:
+    repository: ghcr.io/smartlb/smartlb-ai/backend
+    tag: prod-v1.0.0
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 2048Mi
+    requests:
+      cpu: 500m
+      memory: 1024Mi
+  env:
+    springProfilesActive: prod
+    corsAllowedOrigins: "https://smartlb.ai,https://app.smartlb.ai"
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 12
+    targetCPUUtilizationPercentage: 65
+
+frontend:
+  replicaCount: 3
+  image:
+    repository: ghcr.io/smartlb/smartlb-ai/frontend
+    tag: prod-v1.0.0
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+
+mlService:
+  replicaCount: 2
+  image:
+    repository: ghcr.io/smartlb/smartlb-ai/ml-service
+    tag: prod-v1.0.0
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 2048Mi
+    requests:
+      cpu: 500m
+      memory: 512Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+
+pdb:
+  enabled: true
+  minAvailable: 2
+

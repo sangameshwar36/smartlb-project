@@ -1,0 +1,61 @@
+{
+  "version": "smartlb.ai/v1alpha1",
+  "kind": "TenantConfiguration",
+  "metadata": {
+    "tenantId": 1,
+    "name": "Acme Global E-Commerce LBaaS"
+  },
+  "spec": {
+    "websites": [
+      {
+        "name": "Acme Global Storefront",
+        "domain": "shop.acmecorp.com",
+        "status": "ACTIVE",
+        "streamingProtocols": {
+          "allowWebSockets": true,
+          "allowSseStreaming": true,
+          "allowGrpcHttp2": true
+        },
+        "routingPolicy": {
+          "algorithm": "LEAST_CONNECTIONS"
+        },
+        "backends": [
+          {
+            "name": "store-backend-primary-us",
+            "host": "10.0.1.10",
+            "port": 8080,
+            "weight": 100,
+            "enabled": true
+          },
+          {
+            "name": "store-backend-secondary-eu",
+            "host": "10.0.2.10",
+            "port": 8080,
+            "weight": 80,
+            "enabled": true
+          }
+        ],
+        "edgeRules": [
+          {
+            "name": "Protect Checkout API Rate Limits",
+            "pathPattern": "/api/v1/checkout",
+            "matchType": "PREFIX",
+            "action": "RATE_LIMIT",
+            "rateLimitRps": 20,
+            "rateLimitBurst": 50,
+            "priority": 10,
+            "enabled": true
+          },
+          {
+            "name": "Shield Administrative Endpoints",
+            "pathPattern": "/admin/*",
+            "matchType": "PREFIX",
+            "action": "BLOCK",
+            "priority": 20,
+            "enabled": true
+          }
+        ]
+      }
+    ]
+  }
+}

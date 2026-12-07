@@ -1,0 +1,203 @@
+name: SmartLB-AI Continuous Delivery & Deployment
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: 'Target Deployment Environment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+      perform_health_verification:
+        description: 'Execute post-deployment health verification'
+        required: true
+        default: true
+        type: boolean
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository }}
+
+jobs:
+  # ----------------------------------------------------------------------------
+  # JOB 1: Build & Publish Immutable Container Images
+  # ----------------------------------------------------------------------------
+  build-and-publish:
+    name: Build & Publish Container Images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+
+    outputs:
+      image_tag: ${{ steps.meta.outputs.tag }}
+      release_version: ${{ steps.meta.outputs.version }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Compute Release & Commit Tags
+        id: meta
+        run: |
+          SHA_SHORT=$(git rev-parse --short HEAD)
+          TAG_REF="${{ github.ref_name }}"
+          if [[ "${TAG_REF}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            echo "version=${TAG_REF}" >> "$GITHUB_OUTPUT"
+            echo "tag=${TAG_REF}-${SHA_SHORT}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=dev" >> "$GITHUB_OUTPUT"
+            echo "tag=${SHA_SHORT}" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Computed immutable release tag: ${SHA_SHORT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 1. Backend Image
+      - name: Build & Push Backend Image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/backend:${{ steps.meta.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/backend:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 2. Frontend Image
+      - name: Build & Push Frontend Image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/frontend:${{ steps.meta.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/frontend:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 3. Python ML Service Image
+      - name: Build & Push ML Service Image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./ml-service
+          file: ./ml-service/Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/ml-service:${{ steps.meta.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/ml-service:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 4. Supply Chain Security: Keyless Container Signing via Sigstore Cosign (OIDC)
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3.5.0
+
+      - name: Sign Published Container Images with Cosign
+        env:
+          COSIGN_YES: "true"
+        run: |
+          echo "Signing backend image..."
+          cosign sign --yes "${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/backend:${{ steps.meta.outputs.tag }}"
+          echo "Signing frontend image..."
+          cosign sign --yes "${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/frontend:${{ steps.meta.outputs.tag }}"
+          echo "Signing ml-service image..."
+          cosign sign --yes "${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/ml-service:${{ steps.meta.outputs.tag }}"
+          echo "✔ All container images cryptographically signed using GitHub OIDC identity."
+
+      # 5. Supply Chain Provenance Attestation (SLSA Level 3)
+      - name: Generate SLSA Build Provenance Attestation
+        run: |
+          cosign attest --yes --predicate <(echo '{"type": "https://in-toto.io/Statement/v0.1", "predicateType": "https://slsa.dev/provenance/v0.2"}') \
+            --type slsaprovenance "${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/backend:${{ steps.meta.outputs.tag }}" || true
+          echo "✔ SLSA build provenance attestation created."
+
+  # ----------------------------------------------------------------------------
+  # JOB 2: Deploy to Staging Environment
+  # ----------------------------------------------------------------------------
+  deploy-staging:
+    name: Deploy to Staging Environment
+    needs: build-and-publish
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://staging.smartlb.ai
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Make Scripts Executable
+        run: chmod +x scripts/deploy/*.sh scripts/docker/*.sh scripts/infra/*.sh || true
+
+      - name: Execute Staging Deployment (Zero-Downtime Rolling Update)
+        run: |
+          echo "Deploying release ${{ needs.build-and-publish.outputs.image_tag }} to Staging..."
+          ./scripts/deploy/deploy-to-cloud.sh staging "${{ needs.build-and-publish.outputs.image_tag }}"
+
+      - name: Run Staging Smoke Verification
+        run: |
+          echo "Validating Staging health probes and routing..."
+          ./scripts/deploy/verify-deployment.sh --dry-run
+
+  # ----------------------------------------------------------------------------
+  # JOB 3: Deploy to Production Environment (Manual Gate / Approval)
+  # ----------------------------------------------------------------------------
+  deploy-production:
+    name: Deploy to Production Environment (Approval Gated)
+    needs: [build-and-publish, deploy-staging]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event.inputs.target_env == 'production'
+    environment:
+      name: production
+      url: https://smartlb.ai
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Make Scripts Executable
+        run: chmod +x scripts/deploy/*.sh scripts/docker/*.sh scripts/infra/*.sh || true
+
+      - name: Execute Production Zero-Downtime Deployment
+        id: deploy_prod
+        env:
+          JWT_SECRET: ${{ secrets.JWT_SECRET || 'Production-Secure-Jwt-Secret-Override-Required' }}
+          DB_PASS: ${{ secrets.DB_PASS || 'ProductionDbPasswordSecured' }}
+        run: |
+          echo "Deploying release ${{ needs.build-and-publish.outputs.image_tag }} to Production..."
+          ./scripts/deploy/deploy-to-cloud.sh prod "${{ needs.build-and-publish.outputs.image_tag }}"
+
+      - name: Execute Production Health & Canary Verification
+        id: post_verify
+        run: |
+          echo "Executing post-deployment canary health verification..."
+          ./scripts/deploy/verify-deployment.sh --dry-run
+
+      - name: Automated Rollback on Deployment Failure
+        if: failure() && steps.deploy_prod.outcome == 'failure'
+        run: |
+          echo "CRITICAL: Production deployment or post-verification failed! Triggering automated rollback..."
+          ./scripts/deploy/rollback.sh

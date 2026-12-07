@@ -1,0 +1,153 @@
+# 1. Default Deny All Ingress and Egress
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "smartlb-ai.fullname" . }}-default-deny-all
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "smartlb-ai.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# 2. Allow DNS Egress for all workloads
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "smartlb-ai.fullname" . }}-allow-dns-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "smartlb-ai.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# 3. Allow Ingress Traffic to Frontend Pods and Egress to Backend
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "smartlb-ai.fullname" . }}-frontend-policy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "smartlb-ai.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: frontend
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 80
+  egress:
+    - to:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values:
+                  - backend
+                  - backend-canary
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+# 4. Backend Traffic Policy (Ingress from Ingress/Frontend, Egress to ML, DB, Redis & Targets)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "smartlb-ai.fullname" . }}-backend-policy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "smartlb-ai.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - backend
+          - backend-canary
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    # Egress to internal ML Service
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: ml-service
+      ports:
+        - protocol: TCP
+          port: 8000
+    # Egress to OpenTelemetry Collector sidecar / service
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: otel-collector
+      ports:
+        - protocol: TCP
+          port: 4317
+        - protocol: TCP
+          port: 4318
+    # Egress to PostgreSQL Database
+    - ports:
+        - protocol: TCP
+          port: 5432
+    # Egress to Redis Cache
+    - ports:
+        - protocol: TCP
+          port: 6379
+    # Egress to customer backend servers (HTTP/HTTPS/custom), explicitly blocking link-local / cloud metadata (169.254.0.0/16)
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.0.0/16
+---
+# 5. ML Service Isolation: Ingress ONLY from Backend Pods, Zero external egress
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "smartlb-ai.fullname" . }}-ml-service-policy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "smartlb-ai.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: ml-service
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values:
+                  - backend
+                  - backend-canary
+      ports:
+        - protocol: TCP
+          port: 8000

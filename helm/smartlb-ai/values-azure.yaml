@@ -1,0 +1,36 @@
+global:
+  environment: prod
+  cloudProvider: azure
+  region: eastus
+  domain: azure.smartlb.ai
+  ingressClass: azure-application-gateway
+
+serviceAccount:
+  create: true
+  name: smartlb-backend-msi
+  annotations:
+    azure.workload.identity/client-id: "00000000-0000-0000-0000-000000000000"
+
+backend:
+  replicaCount: 3
+  env:
+    springProfilesActive: prod,azure
+    corsAllowedOrigins: "https://azure.smartlb.ai,https://app.smartlb.ai"
+    cloudProvider: AZURE
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 2048Mi
+    requests:
+      cpu: 500m
+      memory: 1024Mi
+
+frontend:
+  replicaCount: 3
+  env:
+    VITE_CLOUD_PROVIDER: AZURE
+
+otelCollector:
+  enabled: true
+  exporter:
+    endpoint: "http://otel-collector:4318"

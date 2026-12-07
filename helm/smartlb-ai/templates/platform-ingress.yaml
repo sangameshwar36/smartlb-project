@@ -1,0 +1,55 @@
+{{- if and .Values.platformIngress .Values.platformIngress.enabled -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "smartlb-ai.fullname" . }}-platform-ingress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "smartlb-ai.labels" . | nindent 4 }}
+    app.kubernetes.io/traffic-type: platform
+  annotations:
+    kubernetes.io/ingress.class: {{ .Values.global.ingressClass | default "alb" }}
+    alb.ingress.kubernetes.io/group.name: smartlb-platform-ingress-group
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    {{- if .Values.platformIngress.certificateArn }}
+    alb.ingress.kubernetes.io/certificate-arn: {{ .Values.platformIngress.certificateArn | quote }}
+    {{- end }}
+    {{- with .Values.platformIngress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.global.ingressClass | default "alb" }}
+  rules:
+    - host: {{ .Values.platformIngress.portalHost | default "app.smartlb.ai" | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "smartlb-ai.fullname" . }}-frontend
+                port:
+                  number: 80
+    - host: {{ .Values.platformIngress.apiHost | default "api.smartlb.ai" | quote }}
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "smartlb-ai.fullname" . }}-backend
+                port:
+                  number: 8080
+          - path: /actuator
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "smartlb-ai.fullname" . }}-backend
+                port:
+                  number: 8080
+{{- end }}
+

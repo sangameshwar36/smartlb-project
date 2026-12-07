@@ -1,0 +1,90 @@
+spring:
+  application:
+    name: smartlb-ai
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:h2:file:./data/smartlb_local;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;AUTO_SERVER=TRUE}
+    username: ${SPRING_DATASOURCE_USERNAME:sa}
+    password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASS:}}
+    driver-class-name: ${SPRING_DATASOURCE_DRIVER_CLASS_NAME:org.h2.Driver}
+    hikari:
+      connection-timeout: 30000
+      maximum-pool-size: 10
+      minimum-idle: 2
+      idle-timeout: 600000
+      max-lifetime: 1800000
+
+  jpa:
+    hibernate:
+      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:update}
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+        dialect: ${SPRING_JPA_PROPERTIES_HIBERNATE_DIALECT:org.hibernate.dialect.H2Dialect}
+
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+# JWT configuration — secret and expiry injected from environment
+app:
+  jwt:
+    secret: ${JWT_SECRET:}
+    previous-secret: ${JWT_PREVIOUS_SECRET:}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+
+# Actuator & Prometheus — expose health, info, metrics and prometheus scrapers
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+
+logging:
+  level:
+    root: INFO
+    com.smartlb: ${SMARTLB_LOG_LEVEL:DEBUG}
+    org.hibernate.SQL: WARN
+
+smartlb:
+  proxy:
+    enabled: ${SMARTLB_PROXY_ENABLED:true}
+    request-timeout-ms: ${SMARTLB_PROXY_REQUEST_TIMEOUT_MS:10000}
+    connect-timeout-ms: ${SMARTLB_PROXY_CONNECT_TIMEOUT_MS:5000}
+    max-body-size-bytes: ${SMARTLB_PROXY_MAX_BODY_SIZE_BYTES:10485760}
+    allow-private-targets: ${SMARTLB_PROXY_ALLOW_PRIVATE_TARGETS:true}
+  health-check:
+    enabled: ${SMARTLB_HEALTH_CHECK_ENABLED:true}
+    interval-ms: ${SMARTLB_HEALTH_CHECK_INTERVAL_MS:10000}
+    connect-timeout-ms: ${SMARTLB_HEALTH_CHECK_CONNECT_TIMEOUT_MS:2000}
+    response-timeout-ms: ${SMARTLB_HEALTH_CHECK_RESPONSE_TIMEOUT_MS:3000}
+    failure-threshold: ${SMARTLB_HEALTH_CHECK_FAILURE_THRESHOLD:3}
+    recovery-threshold: ${SMARTLB_HEALTH_CHECK_RECOVERY_THRESHOLD:2}
+    path: ${SMARTLB_HEALTH_CHECK_PATH:/health}
+    allow-private-targets: ${SMARTLB_HEALTH_CHECK_ALLOW_PRIVATE_TARGETS:true}
+  telemetry:
+    enabled: ${SMARTLB_TELEMETRY_ENABLED:true}
+    aggregation-interval-ms: ${SMARTLB_TELEMETRY_AGGREGATION_INTERVAL_MS:10000}
+    retention-days: ${SMARTLB_TELEMETRY_RETENTION_DAYS:7}
+    max-query-window-minutes: ${SMARTLB_TELEMETRY_MAX_QUERY_WINDOW_MINUTES:1440}
+  sla:
+    enabled: ${SMARTLB_SLA_ENABLED:true}
+    evaluation-interval-ms: ${SMARTLB_SLA_EVALUATION_INTERVAL_MS:300000}
