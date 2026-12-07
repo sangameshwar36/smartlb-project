@@ -74,7 +74,7 @@ jobs:
 
       # 1. Backend Image
       - name: Build & Push Backend Image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
@@ -87,7 +87,7 @@ jobs:
 
       # 2. Frontend Image
       - name: Build & Push Frontend Image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
@@ -100,7 +100,7 @@ jobs:
 
       # 3. Python ML Service Image
       - name: Build & Push ML Service Image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: ./ml-service
           file: ./ml-service/Dockerfile
