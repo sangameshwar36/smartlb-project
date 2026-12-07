@@ -393,11 +393,9 @@ public class AutonomousSelfHealingService {
 
     private String executeRegionalEvacuation(AiOpsIncidentDto incident) {
         if (multiClusterFederationService != null) {
-            EvacuationRequest req = new EvacuationRequest(
-                "Automated regional health degradation detected by AIOps",
-                "aiops-autonomous-agent",
-                true
-            );
+            EvacuationRequest req = EvacuationRequest.builder()
+                .reason("Automated regional health degradation detected by AIOps (aiops-autonomous-agent)")
+                .build();
             multiClusterFederationService.evacuateCluster(multiClusterFederationService.getLocalClusterId(), req);
         }
         return "Triggered CRDT-safe regional traffic evacuation to healthy peer clusters";

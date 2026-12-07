@@ -36,6 +36,13 @@ public class TenantDomainVerificationService {
     private final AuditLoggingService auditLoggingService;
     private final DistributedCacheService cacheService;
 
+    @Autowired(required = false)
+    private DomainOwnershipVerifier domainOwnershipVerifier;
+
+    public void setDomainOwnershipVerifier(DomainOwnershipVerifier domainOwnershipVerifier) {
+        this.domainOwnershipVerifier = domainOwnershipVerifier;
+    }
+
     private static final Pattern DISALLOWED_INTERNAL_TLDS = Pattern.compile(
         "(?i).*\\.(internal|local|localhost|test|example|invalid|cluster\\.local|corp|lan)$"
     );
@@ -60,11 +67,10 @@ public class TenantDomainVerificationService {
      *
      * @param tenantId target tenant ID
      * @param domainId target custom domain ID
-     * @param simulatedDnsMatch whether public DNS challenge lookup succeeds (for test simulation)
      * @return DomainVerificationResult detailing verification outcome
      */
     @Transactional
-    public DomainVerificationResult verifyTenantDomain(Long tenantId, Long domainId, boolean simulatedDnsMatch) {
+    public DomainVerificationResult verifyTenantDomain(Long tenantId, Long domainId) {
         tenantAccessValidator.verifyTenantAccess(tenantId);
 
         CustomDomain domain = customDomainRepository.findById(domainId)
@@ -105,8 +111,10 @@ public class TenantDomainVerificationService {
         String challengeRecord = "_smartlb-challenge." + rawDomain;
         Instant now = Instant.now();
 
-        // 2. Automated DNS Challenge Verification
-        if (simulatedDnsMatch) {
+        // 2. Automated DNS Challenge Verification against public DNS (fails closed without a verifier)
+        boolean dnsMatch = domainOwnershipVerifier != null
+                && domainOwnershipVerifier.isTokenPublished(rawDomain, domain.getVerificationToken());
+        if (dnsMatch) {
             domain.setStatus(DomainStatus.VERIFIED);
             domain.setVerifiedAt(now);
             domain.setLastError(null);

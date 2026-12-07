@@ -13,6 +13,8 @@ import {
   ExternalLink,
   ChevronLeft,
   ChevronRight,
+  ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import Modal from '../components/Modal';
 import Alert from '../components/Alert';
@@ -32,6 +34,10 @@ const Websites = () => {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [isVerifyOpen, setIsVerifyOpen] = useState(false);
+  const [verifyTarget, setVerifyTarget] = useState(null);
+  const [verifyLoading, setVerifyLoading] = useState(false);
+  const [verifyError, setVerifyError] = useState('');
   const [selectedWebsite, setSelectedWebsite] = useState(null);
 
   // Form states
@@ -74,16 +80,22 @@ const Websites = () => {
 
     setFormLoading(true);
     try {
-      await apiClient.post(`/tenants/${activeTenant.id}/websites`, {
+      const res = await apiClient.post(`/tenants/${activeTenant.id}/websites`, {
         name: name.trim(),
         domain: domain.trim().toLowerCase(),
         description: description.trim() || null,
       });
-      setSuccess('Website registered successfully with default Round Robin policy.');
+      const created = res?.data;
       setIsCreateOpen(false);
       setName('');
       setDomain('');
       setDescription('');
+      if (created && created.domainVerified === false) {
+        setSuccess('Website registered. Verify domain ownership via DNS before it can receive traffic.');
+        openVerifyModal(created);
+      } else {
+        setSuccess('Website registered successfully with default Round Robin policy.');
+      }
       loadWebsites(0);
     } catch (err) {
       setFormError(err.response?.data?.message || 'Failed to register website.');
@@ -136,6 +148,43 @@ const Websites = () => {
     setStatus(web.status);
     setFormError('');
     setIsEditOpen(true);
+  };
+
+  const openVerifyModal = (web) => {
+    setVerifyTarget({
+      id: web.id,
+      domain: web.domain,
+      recordName: web.verificationRecordName,
+      token: web.verificationToken,
+    });
+    setVerifyError('');
+    setIsVerifyOpen(true);
+  };
+
+  const handleVerifyDomain = async () => {
+    if (!verifyTarget) return;
+    setVerifyLoading(true);
+    setVerifyError('');
+    try {
+      const res = await apiClient.post(`/tenants/${activeTenant.id}/websites/${verifyTarget.id}/verify-domain`);
+      const result = res.data || {};
+      if (result.verified) {
+        setIsVerifyOpen(false);
+        setSuccess(`Domain ${result.domain} verified. The load balancer now routes its traffic.`);
+        loadWebsites(page);
+      } else {
+        setVerifyTarget((prev) => ({
+          ...prev,
+          recordName: result.verificationRecordName || prev.recordName,
+          token: result.verificationToken || prev.token,
+        }));
+        setVerifyError(result.message || 'DNS TXT record not found yet.');
+      }
+    } catch (err) {
+      setVerifyError(err.response?.data?.message || 'Domain verification failed.');
+    } finally {
+      setVerifyLoading(false);
+    }
   };
 
   const openDeleteModal = (web) => {
@@ -231,9 +280,22 @@ const Websites = () => {
                         {web.domain}
                       </td>
                       <td style={{ padding: '16px 18px' }}>
-                        <span className={`badge ${web.status === 'ACTIVE' ? 'badge-success' : 'badge-warning'}`}>
-                          {web.status}
-                        </span>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+                          <span className={`badge ${web.status === 'ACTIVE' ? 'badge-success' : 'badge-warning'}`}>
+                            {web.status}
+                          </span>
+                          {web.domainVerified === false && (
+                            <button
+                              onClick={() => openVerifyModal(web)}
+                              className="badge badge-danger"
+                              style={{ cursor: 'pointer', border: '1px solid rgba(239, 68, 68, 0.35)' }}
+                              title="Domain ownership not verified: no traffic is routed until verified"
+                            >
+                              <ShieldAlert size={12} />
+                              <span>Unverified</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                       <td style={{ padding: '16px 18px' }}>
                         <button
@@ -318,6 +380,40 @@ const Websites = () => {
           </>
         )}
       </div>
+
+      {/* Verify Domain Ownership Modal */}
+      <Modal isOpen={isVerifyOpen} onClose={() => setIsVerifyOpen(false)} title="Verify Domain Ownership">
+        {verifyTarget && (
+          <div>
+            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '14px' }}>
+              SmartLB will not route traffic for <strong style={{ color: '#fff' }}>{verifyTarget.domain}</strong> until
+              you prove you control it. Add this TXT record at your DNS provider, then check:
+            </p>
+            <div style={{ fontSize: '0.82rem', marginBottom: '10px' }}>
+              <div style={{ color: 'var(--text-muted)', marginBottom: '4px' }}>Record name (TXT)</div>
+              <code data-testid="verify-record-name" style={{ display: 'block', padding: '8px 10px', background: 'var(--bg-surface)', borderRadius: '6px', wordBreak: 'break-all' }}>
+                {verifyTarget.recordName}
+              </code>
+            </div>
+            <div style={{ fontSize: '0.82rem', marginBottom: '16px' }}>
+              <div style={{ color: 'var(--text-muted)', marginBottom: '4px' }}>Value</div>
+              <code data-testid="verify-token" style={{ display: 'block', padding: '8px 10px', background: 'var(--bg-surface)', borderRadius: '6px', wordBreak: 'break-all' }}>
+                {verifyTarget.token || 'A new token will be issued when you check.'}
+              </code>
+            </div>
+            <Alert type="error" message={verifyError} onClose={() => setVerifyError('')} />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setIsVerifyOpen(false)}>
+                Later
+              </button>
+              <button type="button" className="btn btn-primary" onClick={handleVerifyDomain} disabled={verifyLoading}>
+                <ShieldCheck size={15} />
+                <span>{verifyLoading ? 'Checking DNS...' : 'Check DNS & Verify'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Create Website Modal */}
       <Modal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)} title="Register Website">

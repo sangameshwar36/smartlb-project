@@ -163,6 +163,14 @@ export DB_PASSWORD="your_postgres_password"
 export JWT_SECRET="$(openssl rand -base64 32)"
 ```
 
+## Domain Ownership Verification
+Registering a website no longer lets a tenant route traffic for a domain they do not control (e.g. `google.com`):
+- A new website on a public domain starts **unverified** and receives a DNS challenge token. The reverse proxy returns 404 for its `Host` until the tenant publishes `_smartlb-challenge.<domain> TXT "<token>"` and calls `POST /api/v1/tenants/{tenantId}/websites/{websiteId}/verify-domain` (or uses **Unverified → Check DNS & Verify** in the dashboard).
+- Reserved names that nobody can own publicly (`*.local`, `*.test`, `*.localhost`, `*.example`, `*.invalid`, `example.com/net/org`) are verified immediately, so local development works without DNS.
+- Custom domains (`/domains/{id}/verify`, `/domains/{id}/verify-dns`) now perform the same real DNS TXT lookup; the former client-controlled `simulated*` query parameters were removed.
+- Config: `smartlb.domain-verification.enabled` (`SMARTLB_DOMAIN_VERIFICATION_ENABLED`, default `true`), `smartlb.domain-verification.exempt-suffixes`, `smartlb.domain-verification.dns-timeout-ms`.
+- Migration `V4__website_domain_ownership_verification.sql` grandfathers existing websites as verified.
+
 ## Phase 3: Core Load Balancing Engine & Reverse Proxy
 - **HTTP Reverse Proxy Endpoint**: `ANY /proxy/**`
   - Strips `/proxy` prefix and forwards transparently to active upstream backend.

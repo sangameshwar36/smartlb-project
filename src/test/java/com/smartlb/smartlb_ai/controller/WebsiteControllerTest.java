@@ -64,7 +64,8 @@ class WebsiteControllerTest {
         CreateWebsiteRequest request = new CreateWebsiteRequest("Prod App", "prod.example.com", "Main website");
         WebsiteResponse response = new WebsiteResponse(
             10L, 1L, "Prod App", "prod.example.com", "Main website",
-            WebsiteStatus.ACTIVE, 0, RoutingStrategy.ROUND_ROBIN, Instant.now(), Instant.now()
+            WebsiteStatus.ACTIVE, 0, RoutingStrategy.ROUND_ROBIN, Instant.now(), Instant.now(),
+            true, null, null
         );
 
         when(websiteService.createWebsite(eq(1L), any(CreateWebsiteRequest.class))).thenReturn(response);
@@ -99,7 +100,8 @@ class WebsiteControllerTest {
     void getWebsites_returnsOk() throws Exception {
         WebsiteResponse response = new WebsiteResponse(
             10L, 1L, "Prod App", "prod.example.com", "Main website",
-            WebsiteStatus.ACTIVE, 2, RoutingStrategy.ROUND_ROBIN, Instant.now(), Instant.now()
+            WebsiteStatus.ACTIVE, 2, RoutingStrategy.ROUND_ROBIN, Instant.now(), Instant.now(),
+            true, null, null
         );
         PageResponse<WebsiteResponse> page = new PageResponse<>(List.of(response), 0, 20, 1, 1, true);
 
@@ -118,7 +120,8 @@ class WebsiteControllerTest {
         UpdateWebsiteRequest request = new UpdateWebsiteRequest("Updated Name", "Updated desc", WebsiteStatus.INACTIVE);
         WebsiteResponse response = new WebsiteResponse(
             10L, 1L, "Updated Name", "prod.example.com", "Updated desc",
-            WebsiteStatus.INACTIVE, 0, RoutingStrategy.ROUND_ROBIN, Instant.now(), Instant.now()
+            WebsiteStatus.INACTIVE, 0, RoutingStrategy.ROUND_ROBIN, Instant.now(), Instant.now(),
+            true, null, null
         );
 
         when(websiteService.updateWebsite(eq(1L), eq(10L), any(UpdateWebsiteRequest.class))).thenReturn(response);

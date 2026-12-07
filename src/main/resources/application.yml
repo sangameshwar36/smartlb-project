@@ -71,6 +71,12 @@ smartlb:
     connect-timeout-ms: ${SMARTLB_PROXY_CONNECT_TIMEOUT_MS:5000}
     max-body-size-bytes: ${SMARTLB_PROXY_MAX_BODY_SIZE_BYTES:10485760}
     allow-private-targets: ${SMARTLB_PROXY_ALLOW_PRIVATE_TARGETS:true}
+  domain-verification:
+    # Require DNS TXT proof of domain ownership before the proxy routes a new website.
+    # Reserved names (*.local, *.test, *.localhost, *.example, *.invalid, example.com/net/org)
+    # are exempt so local development works without DNS.
+    enabled: ${SMARTLB_DOMAIN_VERIFICATION_ENABLED:true}
+    dns-timeout-ms: ${SMARTLB_DOMAIN_VERIFICATION_DNS_TIMEOUT_MS:3000}
   health-check:
     enabled: ${SMARTLB_HEALTH_CHECK_ENABLED:true}
     interval-ms: ${SMARTLB_HEALTH_CHECK_INTERVAL_MS:10000}

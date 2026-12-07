@@ -139,4 +139,24 @@ describe('CanaryDeployments Component', () => {
       expect(screen.getByText(/DNS challenge verified successfully/i)).not.toBeNull();
     });
   });
+
+  it('does not claim success when the DNS challenge record is missing', async () => {
+    apiClient.post.mockResolvedValueOnce({
+      data: {
+        domainId: 102,
+        domain: 'api.tenant.com',
+        status: 'PENDING_DNS',
+        verified: false,
+        message: 'DNS verification pending. Please create a TXT record for _smartlb-challenge.api.tenant.com',
+      },
+    });
+
+    render(<CanaryDeployments />);
+    fireEvent.click(screen.getByText('Verify DNS Record'));
+
+    await waitFor(() => {
+      expect(screen.getByText(/DNS verification pending/i)).not.toBeNull();
+    });
+    expect(screen.queryByText(/DNS challenge verified successfully/i)).toBeNull();
+  });
 });

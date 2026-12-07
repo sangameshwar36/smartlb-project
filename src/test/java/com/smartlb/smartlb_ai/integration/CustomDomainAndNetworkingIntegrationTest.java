@@ -48,6 +48,9 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 
 /**
  * Phase 6.3 — Production Networking, DNS, TLS, API Gateway & Secure Traffic Ingress Integration Tests.
@@ -58,6 +61,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("test")
 @DisplayName("Phase 6.3 — Production Networking & Secure Ingress Integration Tests")
 class CustomDomainAndNetworkingIntegrationTest {
+
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.smartlb.smartlb_ai.service.domain.DnsTxtResolver dnsTxtResolver;
 
     @Autowired
     private CustomDomainService customDomainService;
@@ -212,7 +218,7 @@ class CustomDomainAndNetworkingIntegrationTest {
             .isInstanceOf(Exception.class); // Either access denied for websiteA or conflict for domain
 
         // Attacker attempts to verify or hijack Tenant A's domain ID
-        assertThatThrownBy(() -> customDomainService.verifyDomainOwnership(tenantB.getId(), registeredA.id(), true))
+        assertThatThrownBy(() -> customDomainService.verifyDomainOwnership(tenantB.getId(), registeredA.id()))
             .isInstanceOf(ResourceNotFoundException.class)
             .hasMessageContaining("Custom domain not found for this tenant");
     }
@@ -225,8 +231,16 @@ class CustomDomainAndNetworkingIntegrationTest {
         RegisterCustomDomainRequest request = new RegisterCustomDomainRequest(testDomain, "DNS_TXT");
         CustomDomainResponse registered = customDomainService.registerCustomDomain(tenantA.getId(), websiteA.getId(), request);
 
-        // Simulated DNS match verification
-        VerifyDomainResponse verifyResponse = customDomainService.verifyDomainOwnership(tenantA.getId(), registered.id(), true);
+        // Before the TXT record exists, verification must not activate the domain
+        when(dnsTxtResolver.lookupTxt(eq("_smartlb-challenge." + testDomain), anyInt())).thenReturn(List.of());
+        VerifyDomainResponse pending = customDomainService.verifyDomainOwnership(tenantA.getId(), registered.id());
+        assertThat(pending.verified()).isFalse();
+        assertThat(pending.status()).isEqualTo(DomainStatus.PENDING_VERIFICATION);
+
+        // Tenant publishes the challenge TXT record
+        when(dnsTxtResolver.lookupTxt(eq("_smartlb-challenge." + testDomain), anyInt()))
+            .thenReturn(List.of(registered.verificationToken()));
+        VerifyDomainResponse verifyResponse = customDomainService.verifyDomainOwnership(tenantA.getId(), registered.id());
 
         assertThat(verifyResponse.verified()).isTrue();
         assertThat(verifyResponse.status()).isEqualTo(DomainStatus.ACTIVE);

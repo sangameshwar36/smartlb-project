@@ -18,5 +18,10 @@ public record WebsiteResponse(
     int serverCount,
     RoutingStrategy routingStrategy,
     Instant createdAt,
-    Instant updatedAt
+    Instant updatedAt,
+    boolean domainVerified,
+    /** DNS name for the TXT challenge; null once the domain is verified. */
+    String verificationRecordName,
+    /** TXT value to publish; null once the domain is verified. */
+    String verificationToken
 ) {}

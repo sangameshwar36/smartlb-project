@@ -42,6 +42,13 @@ public class DeclarativeConfigSyncService {
         this.policyAsCodeEngine = policyAsCodeEngine;
     }
 
+    @Autowired(required = false)
+    private com.smartlb.smartlb_ai.service.domain.DomainOwnershipVerifier domainOwnershipVerifier;
+
+    public void setDomainOwnershipVerifier(com.smartlb.smartlb_ai.service.domain.DomainOwnershipVerifier domainOwnershipVerifier) {
+        this.domainOwnershipVerifier = domainOwnershipVerifier;
+    }
+
     /**
      * Dry-run diff engine: compares submitted declarative manifest against live state.
      * Returns structured change actions (CREATE, UPDATE, NO_CHANGE, DELETE_PREVIEW) without mutating database.
@@ -356,11 +363,19 @@ public class DeclarativeConfigSyncService {
             String domain = wSpec.getDomain().trim().toLowerCase();
 
             Website website = websiteRepository.findByDomain(domain).orElseGet(() -> {
+                // Same ownership rule as the REST API: a manifest cannot activate traffic for a
+                // domain the tenant has not proven it controls. Without a verifier, fail closed.
+                boolean verificationRequired = domainOwnershipVerifier == null
+                    || domainOwnershipVerifier.requiresVerification(domain);
                 Website newWeb = Website.builder()
                     .tenant(tenant)
                     .name(wSpec.getName().trim())
                     .domain(domain)
                     .status(WebsiteStatus.ACTIVE)
+                    .domainVerified(!verificationRequired)
+                    .verificationToken(verificationRequired && domainOwnershipVerifier != null
+                        ? domainOwnershipVerifier.newToken() : null)
+                    .domainVerifiedAt(verificationRequired ? null : java.time.Instant.now())
                     .build();
                 return newWeb;
             });

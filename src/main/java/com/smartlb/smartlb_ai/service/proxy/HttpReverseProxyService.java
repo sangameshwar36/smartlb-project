@@ -262,6 +262,17 @@ public class HttpReverseProxyService {
             );
         }
 
+        /*
+         * Never route traffic for a primary domain whose ownership has not been proven.
+         * (A verified custom domain resolves to its website independently, since the
+         * custom domain itself passed its own DNS challenge.)
+         */
+        if (lookupDomain.equals(website.getDomain()) && !website.isDomainVerified()) {
+            throw new ResourceNotFoundException(
+                "No verified website found for domain: " + lookupDomain
+            );
+        }
+
         return website;
     }
 
