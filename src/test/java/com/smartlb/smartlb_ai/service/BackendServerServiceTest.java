@@ -98,6 +98,20 @@ class BackendServerServiceTest {
     }
 
     @Test
+    @DisplayName("registerServer reports a duplicate (409) before checking the plan quota")
+    void registerServer_duplicate_checkedBeforeQuota() {
+        when(accessValidator.verifyAndGetWebsite(10L, 100L)).thenReturn(website);
+        when(serverRepository.existsByWebsiteAndHostAndPort(website, "10.0.0.1", 8080)).thenReturn(true);
+
+        CreateBackendServerRequest request = new CreateBackendServerRequest("App Node 1", " 10.0.0.1 ", 8080, 1, true);
+
+        assertThatThrownBy(() -> serverService.registerServer(10L, 100L, request))
+            .isInstanceOf(ConflictException.class);
+
+        verify(quotaEnforcementService, never()).validateBackendServerCreationQuota(any(), any());
+    }
+
+    @Test
     @DisplayName("getServers returns paginated list")
     void getServers_returnsPage() {
         when(accessValidator.verifyAndGetWebsite(10L, 100L)).thenReturn(website);

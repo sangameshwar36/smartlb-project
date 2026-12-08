@@ -539,4 +539,84 @@ class HttpReverseProxyIntegrationTest {
         assertThat(res.body()).isEqualTo("backend-A");
         assertThat(res.headers().firstValue("X-SmartLB-Backend")).contains("backend-A");
     }
+
+    private int unusedPort() throws Exception {
+        try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) {
+            return socket.getLocalPort();
+        }
+    }
+
+    private BackendServer addDeadBackend() throws Exception {
+        BackendServer dead = backendServerRepository.save(BackendServer.builder()
+            .website(website)
+            .name("backend-dead")
+            .host("127.0.0.1")
+            .port(unusedPort())
+            .weight(1)
+            .enabled(true)
+            .healthStatus(HealthStatus.HEALTHY)
+            .build());
+        // Health checks have not noticed yet: the balancer still thinks it is up.
+        backendStateTracker.setHealthStatus(dead.getId(), HealthStatus.HEALTHY);
+        return dead;
+    }
+
+    @Test
+    @DisplayName("GET requests fail over to a healthy backend when the selected one is unreachable")
+    void testFailoverWhenBackendUnreachable() throws Exception {
+        addDeadBackend();
+
+        for (int i = 0; i < 8; i++) {
+            HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/proxy/failover"))
+                .header("X-SmartLB-Domain", "app.example.com")
+                .GET()
+                .build();
+            HttpResponse<String> res = client.send(req, HttpResponse.BodyHandlers.ofString());
+            assertThat(res.statusCode()).isEqualTo(200);
+            assertThat(res.body()).startsWith("backend-");
+        }
+
+        assertThat(countA.get() + countB.get() + countC.get()).isEqualTo(8);
+    }
+
+    @Test
+    @DisplayName("POST body is replayed intact on the failover backend after connection refused")
+    void testPostFailoverReplaysBody() throws Exception {
+        addDeadBackend();
+        String json = "{\"order\":42}";
+
+        for (int i = 0; i < 4; i++) {
+            HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/proxy/orders"))
+                .header("X-SmartLB-Domain", "app.example.com")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build();
+            HttpResponse<String> res = client.send(req, HttpResponse.BodyHandlers.ofString());
+            assertThat(res.statusCode()).isEqualTo(200);
+            assertThat(res.body()).contains(":echo=" + json);
+        }
+
+        // Each POST reached exactly one live backend: nothing was sent twice.
+        assertThat(countA.get() + countB.get() + countC.get()).isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("When the only backend is unreachable, the 502 explains why")
+    void testUnreachableOnlyBackendReturnsDescriptive502() throws Exception {
+        backendServerRepository.deleteAll();
+        backendStateTracker.clear();
+        addDeadBackend();
+
+        HttpRequest req = HttpRequest.newBuilder()
+            .uri(URI.create("http://localhost:" + port + "/proxy/x"))
+            .header("X-SmartLB-Domain", "app.example.com")
+            .GET()
+            .build();
+        HttpResponse<String> res = client.send(req, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(res.statusCode()).isEqualTo(502);
+        assertThat(res.body()).contains("connection refused").doesNotContain(": null");
+    }
 }

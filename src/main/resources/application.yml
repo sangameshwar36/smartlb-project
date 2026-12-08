@@ -71,6 +71,8 @@ smartlb:
     connect-timeout-ms: ${SMARTLB_PROXY_CONNECT_TIMEOUT_MS:5000}
     max-body-size-bytes: ${SMARTLB_PROXY_MAX_BODY_SIZE_BYTES:10485760}
     allow-private-targets: ${SMARTLB_PROXY_ALLOW_PRIVATE_TARGETS:true}
+    # Retry a request on another healthy backend when the chosen one is unreachable.
+    max-failover-attempts: ${SMARTLB_PROXY_MAX_FAILOVER_ATTEMPTS:2}
   domain-verification:
     # Require DNS TXT proof of domain ownership before the proxy routes a new website.
     # Reserved names (*.local, *.test, *.localhost, *.example, *.invalid, example.com/net/org)

@@ -58,6 +58,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -490,15 +491,71 @@ public class HttpReverseProxyService {
                 return;
             }
 
-            executeForwarding(
-                request,
-                response,
-                selectedBackend,
-                targetPath,
-                traceContext,
-                edgeHeadersToAdd,
-                edgeHeadersToRemove
-            );
+            /*
+             * Buffer the body once so the request can be replayed against
+             * another backend if the selected one is unreachable.
+             */
+            byte[] requestBody = bufferRequestBody(request);
+
+            Set<Long> attemptedBackendIds = new HashSet<>();
+            int maxAttempts =
+                1 + Math.max(0, properties.getProxy().getMaxFailoverAttempts());
+
+            while (true) {
+                attemptedBackendIds.add(selectedBackend.getId());
+
+                try {
+                    executeForwarding(
+                        request,
+                        response,
+                        selectedBackend,
+                        targetPath,
+                        traceContext,
+                        edgeHeadersToAdd,
+                        edgeHeadersToRemove,
+                        requestBody
+                    );
+                    break;
+                } catch (Exception attemptFailure) {
+
+                    BackendServer failoverBackend =
+                        attemptedBackendIds.size() < maxAttempts
+                            && isSafeToRetry(attemptFailure, request.getMethod())
+                            && !response.isCommitted()
+                            ? selectFailoverBackend(website, strategy, eligibleServers, attemptedBackendIds)
+                            : null;
+
+                    if (failoverBackend == null) {
+                        throw attemptFailure;
+                    }
+
+                    log.warn(
+                        "Backend {} unreachable for website {} ({}); failing over to {}",
+                        selectedBackend.getName(),
+                        website.getDomain(),
+                        describeFailure(attemptFailure),
+                        failoverBackend.getName()
+                    );
+
+                    // Count the failure against the backend's circuit breaker only:
+                    // the client request has not failed, so it is not recorded
+                    // as a failed request in telemetry.
+                    backendStateTracker.recordProxyFailure(
+                        selectedBackend.getId(),
+                        properties.getCircuitBreaker().getConsecutiveFailuresThreshold(),
+                        properties.getCircuitBreaker().getOpenDurationSeconds()
+                    );
+
+                    // Move the in-flight counter to the failover backend.
+                    backendStateTracker.decrementActiveRequests(selectedBackend.getId());
+                    selectedBackend = failoverBackend;
+                    backendStateTracker.getOrCreate(selectedBackend);
+                    backendStateTracker.incrementActiveRequests(selectedBackend.getId());
+
+                    startNanos = System.nanoTime();
+                    stepStart = startNanos;
+                }
+            }
 
             long latencyMs = elapsedMillis(startNanos);
             spans.add(TraceSpan.builder()
@@ -657,23 +714,126 @@ public class HttpReverseProxyService {
             .orElse(RoutingStrategy.ROUND_ROBIN);
     }
 
-    private void executeForwarding(
-        HttpServletRequest clientRequest,
-        HttpServletResponse clientResponse,
-        BackendServer backend,
-        String targetPath
-    ) throws Exception {
-        executeForwarding(clientRequest, clientResponse, backend, targetPath, null);
+    /**
+     * Pick another eligible backend, skipping the ones already tried.
+     * Chooses the remaining backend with the fewest in-flight requests
+     * rather than calling the strategy handler, so failover does not
+     * advance the website's shared round-robin counters.
+     */
+    private BackendServer selectFailoverBackend(
+        Website website,
+        RoutingStrategy strategy,
+        List<BackendServer> eligibleServers,
+        Set<Long> attemptedBackendIds
+    ) {
+        List<BackendServer> remaining = new ArrayList<>();
+        for (BackendServer server : eligibleServers) {
+            if (!attemptedBackendIds.contains(server.getId())) {
+                remaining.add(server);
+            }
+        }
+
+        if (remaining.isEmpty()) {
+            return null;
+        }
+
+        BackendServer best = remaining.get(0);
+        int bestActive = Integer.MAX_VALUE;
+        for (BackendServer candidate : remaining) {
+            backendStateTracker.getOrCreate(candidate);
+            int active = backendStateTracker.getActiveRequests(candidate.getId());
+            if (active < bestActive) {
+                best = candidate;
+                bestActive = active;
+            }
+        }
+        return best;
     }
 
-    private void executeForwarding(
-        HttpServletRequest clientRequest,
-        HttpServletResponse clientResponse,
-        BackendServer backend,
-        String targetPath,
-        TraceContext traceContext
-    ) throws Exception {
-        executeForwarding(clientRequest, clientResponse, backend, targetPath, traceContext, null, null);
+    /**
+     * A request may be replayed on another backend only when the failed
+     * backend cannot have processed it:
+     *  - the connection was never established (any method), or
+     *  - the method is idempotent and the failure was a network error
+     *    other than a timeout (timeouts are not retried to avoid
+     *    multiplying client latency).
+     */
+    boolean isSafeToRetry(Throwable failure, String method) {
+        if (!(failure instanceof UpstreamUnavailableException)) {
+            // Failed after the upstream response started streaming.
+            return false;
+        }
+
+        Throwable current = failure;
+        while (current != null) {
+            if (current instanceof ConnectException
+                || current instanceof java.net.http.HttpConnectTimeoutException
+                || current instanceof java.net.UnknownHostException
+                || current instanceof java.net.NoRouteToHostException) {
+                return true;
+            }
+            current = current.getCause();
+        }
+
+        String upperMethod = method == null ? "" : method.toUpperCase(Locale.ROOT);
+        boolean idempotent = Set.of("GET", "HEAD", "OPTIONS", "PUT", "DELETE").contains(upperMethod);
+
+        return idempotent && !isTimeoutException(failure);
+    }
+
+    private byte[] bufferRequestBody(HttpServletRequest request) throws IOException {
+        String method = request.getMethod() == null
+            ? ""
+            : request.getMethod().toUpperCase(Locale.ROOT);
+
+        if (!requiresRequestBody(method)) {
+            return null;
+        }
+
+        InputStream in = request.getInputStream();
+        return in == null ? new byte[0] : in.readAllBytes();
+    }
+
+    /**
+     * Signals that the upstream request failed before any response was
+     * received from the backend (no bytes written to the client yet).
+     */
+    static final class UpstreamUnavailableException extends IOException {
+        UpstreamUnavailableException(Throwable cause) {
+            super(describeFailure(cause), cause);
+        }
+    }
+
+    /**
+     * Human-readable reason for an upstream failure (never "null").
+     */
+    static String describeFailure(Throwable failure) {
+        // The JDK client wraps causes (e.g. ConnectException around a
+        // ClosedChannelException), so look for a known type anywhere in the chain.
+        Throwable root = failure;
+        for (Throwable current = failure; current != null; current = current.getCause()) {
+            if (current instanceof java.net.http.HttpConnectTimeoutException) {
+                return "connect timed out";
+            }
+            if (current instanceof ConnectException) {
+                return "connection refused";
+            }
+            if (current instanceof HttpTimeoutException || current instanceof java.net.SocketTimeoutException) {
+                return "request timed out";
+            }
+            if (current instanceof java.net.UnknownHostException) {
+                return "unknown host " + current.getMessage();
+            }
+            root = current;
+            if (current.getCause() == current) {
+                break;
+            }
+        }
+
+        String message = root.getMessage();
+        return (message == null || message.isBlank())
+            ? root.getClass().getSimpleName()
+            : message;
     }
 
     /**
@@ -686,7 +846,8 @@ public class HttpReverseProxyService {
         String targetPath,
         TraceContext traceContext,
         Map<String, String> headersToAdd,
-        Set<String> headersToRemove
+        Set<String> headersToRemove,
+        byte[] requestBody
     ) throws Exception {
 
         String scheme = backend.getPort() == 443
@@ -843,12 +1004,9 @@ public class HttpReverseProxyService {
 
         HttpRequest.BodyPublisher bodyPublisher;
 
-        if (requiresRequestBody(method)) {
-            byte[] bodyBytes =
-                clientRequest.getInputStream().readAllBytes();
-
+        if (requestBody != null) {
             bodyPublisher =
-                HttpRequest.BodyPublishers.ofByteArray(bodyBytes);
+                HttpRequest.BodyPublishers.ofByteArray(requestBody);
         } else {
             bodyPublisher =
                 HttpRequest.BodyPublishers.noBody();
@@ -857,13 +1015,21 @@ public class HttpReverseProxyService {
         requestBuilder.method(method, bodyPublisher);
 
         /*
-         * Execute upstream request.
+         * Execute upstream request. Failures here happen before anything
+         * has been written to the client, so they are eligible for failover.
          */
-        HttpResponse<InputStream> upstreamResponse =
-            httpClient.send(
+        HttpResponse<InputStream> upstreamResponse;
+        try {
+            upstreamResponse = httpClient.send(
                 requestBuilder.build(),
                 HttpResponse.BodyHandlers.ofInputStream()
             );
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw interrupted;
+        } catch (IOException sendFailure) {
+            throw new UpstreamUnavailableException(sendFailure);
+        }
 
         /*
          * Close the upstream response stream even if copying headers
@@ -1002,21 +1168,21 @@ public class HttpReverseProxyService {
         if (isTimeoutException(exception)) {
             throw new GatewayTimeoutException(
                 "Upstream backend timed out: "
-                    + exception.getMessage()
+                    + describeFailure(exception)
             );
         }
 
         if (isConnectionFailure(exception)) {
             throw new BadGatewayException(
                 "Unable to connect to upstream backend: "
-                    + exception.getMessage()
+                    + describeFailure(exception)
             );
         }
 
         if (exception instanceof IOException) {
             throw new BadGatewayException(
                 "Network error contacting upstream backend: "
-                    + exception.getMessage()
+                    + describeFailure(exception)
             );
         }
 
