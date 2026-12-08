@@ -87,7 +87,7 @@ jobs:
         continue-on-error: true
 
       - name: Archive CycloneDX SBOM Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-cyclonedx-sbom
           path: target/bom.json
@@ -95,7 +95,7 @@ jobs:
 
       - name: Archive Surefire Test Reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: surefire-reports
           path: target/surefire-reports/
@@ -139,7 +139,7 @@ jobs:
           echo "✔ Frontend production bundle generated successfully."
 
       - name: Upload Frontend Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-dist
           path: frontend/dist/
