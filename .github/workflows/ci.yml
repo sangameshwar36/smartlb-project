@@ -43,7 +43,7 @@ jobs:
           echo "✔ Docker Compose syntax and variable bindings validated."
 
       - name: Set up Helm & Lint Charts
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@v5
         with:
           version: 'v3.14.0'
       - name: Run Helm Lint
