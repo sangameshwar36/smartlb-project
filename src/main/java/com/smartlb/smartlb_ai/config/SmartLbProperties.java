@@ -166,6 +166,11 @@ public class SmartLbProperties {
         private int connectTimeoutMs = 5000;
         private long maxBodySizeBytes = 10485760; // 10MB
         private boolean allowPrivateTargets = true;
+        /**
+         * How many other healthy backends to try when the selected backend
+         * cannot be reached. 0 disables failover.
+         */
+        private int maxFailoverAttempts = 2;
     }
 
     @Getter

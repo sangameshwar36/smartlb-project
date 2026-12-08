@@ -62,16 +62,13 @@ public class BackendServerService {
         Website website =
             accessValidator.verifyAndGetWebsite(tenantId, websiteId);
 
-        // Validate plan backend server quota
-        if (quotaEnforcementService != null) {
-            quotaEnforcementService.validateBackendServerCreationQuota(tenantId, websiteId);
-        }
-
         String normalizedHost =
             request.host().trim().toLowerCase();
 
         int port = request.port();
 
+        // Report a duplicate (409) before a plan limit (402): the duplicate is
+        // the real problem, and upgrading the plan would not fix it.
         if (backendServerRepository.existsByWebsiteAndHostAndPort(
             website,
             normalizedHost,
@@ -81,6 +78,11 @@ public class BackendServerService {
                 "Backend server " + normalizedHost + ":" + port
                     + " is already registered for this website."
             );
+        }
+
+        // Validate plan backend server quota
+        if (quotaEnforcementService != null) {
+            quotaEnforcementService.validateBackendServerCreationQuota(tenantId, websiteId);
         }
 
         BackendServer server = BackendServer.builder()
