@@ -537,17 +537,9 @@ public class HttpReverseProxyService {
                         failoverBackend.getName()
                     );
 
-                    recordTelemetry(
-                        website,
-                        selectedBackend,
-                        request.getMethod(),
-                        isTimeoutException(attemptFailure) ? 504 : 502,
-                        elapsedMillis(startNanos),
-                        false,
-                        isTimeoutException(attemptFailure),
-                        isConnectionFailure(attemptFailure)
-                    );
-
+                    // Count the failure against the backend's circuit breaker only:
+                    // the client request has not failed, so it is not recorded
+                    // as a failed request in telemetry.
                     backendStateTracker.recordProxyFailure(
                         selectedBackend.getId(),
                         properties.getCircuitBreaker().getConsecutiveFailuresThreshold(),
@@ -561,6 +553,7 @@ public class HttpReverseProxyService {
                     backendStateTracker.incrementActiveRequests(selectedBackend.getId());
 
                     startNanos = System.nanoTime();
+                    stepStart = startNanos;
                 }
             }
 
@@ -722,8 +715,10 @@ public class HttpReverseProxyService {
     }
 
     /**
-     * Pick another eligible backend, skipping the ones already tried,
-     * using the website's own routing strategy.
+     * Pick another eligible backend, skipping the ones already tried.
+     * Chooses the remaining backend with the fewest in-flight requests
+     * rather than calling the strategy handler, so failover does not
+     * advance the website's shared round-robin counters.
      */
     private BackendServer selectFailoverBackend(
         Website website,
@@ -742,8 +737,17 @@ public class HttpReverseProxyService {
             return null;
         }
 
-        return routingStrategyFactory.getHandler(strategy)
-            .selectBackend(website.getId(), remaining);
+        BackendServer best = remaining.get(0);
+        int bestActive = Integer.MAX_VALUE;
+        for (BackendServer candidate : remaining) {
+            backendStateTracker.getOrCreate(candidate);
+            int active = backendStateTracker.getActiveRequests(candidate.getId());
+            if (active < bestActive) {
+                best = candidate;
+                bestActive = active;
+            }
+        }
+        return best;
     }
 
     /**
@@ -774,7 +778,7 @@ public class HttpReverseProxyService {
         String upperMethod = method == null ? "" : method.toUpperCase(Locale.ROOT);
         boolean idempotent = Set.of("GET", "HEAD", "OPTIONS", "PUT", "DELETE").contains(upperMethod);
 
-        return idempotent && !isTimeoutException(failure) && failure.getCause() instanceof IOException;
+        return idempotent && !isTimeoutException(failure);
     }
 
     private byte[] bufferRequestBody(HttpServletRequest request) throws IOException {
