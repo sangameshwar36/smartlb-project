@@ -14,6 +14,7 @@ import com.smartlb.smartlb_ai.exception.AccessDeniedException;
 import com.smartlb.smartlb_ai.exception.ResourceNotFoundException;
 import com.smartlb.smartlb_ai.repository.*;
 import com.smartlb.smartlb_ai.service.TenantAccessValidator;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,6 +52,16 @@ class TenantAccessValidatorTest {
     private Tenant tenantB;
     private Website websiteA;
     private Website websiteB;
+
+    /**
+     * Tests here put an authentication on the thread's SecurityContext.
+     * Clear it so it cannot leak into later tests on the same thread
+     * (MockMvc would otherwise treat their requests as authenticated).
+     */
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     @BeforeEach
     void setUp() {

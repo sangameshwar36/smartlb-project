@@ -27,6 +27,7 @@ import com.smartlb.smartlb_ai.service.proxy.HttpReverseProxyService;
 import com.smartlb.smartlb_ai.service.security.ClientIpResolver;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -100,6 +101,16 @@ class CustomDomainAndNetworkingIntegrationTest {
     private User userA;
     private User userB;
     private Website websiteA;
+
+    /**
+     * Tests here put an authentication on the thread's SecurityContext.
+     * Clear it so it cannot leak into later tests on the same thread
+     * (MockMvc would otherwise treat their requests as authenticated).
+     */
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     @BeforeEach
     void setUp() {

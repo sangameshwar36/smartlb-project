@@ -76,6 +76,10 @@ class TenantMeAuthenticationIntegrationTest {
 
     @BeforeEach
     void cleanDatabase() {
+        // Start every request unauthenticated, whatever earlier tests left on this thread.
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        org.springframework.security.test.context.TestSecurityContextHolder.clearContext();
+
         mockMvc = MockMvcBuilders
                 .webAppContextSetup(webApplicationContext)
                 .apply(springSecurity())
