@@ -113,7 +113,7 @@ jobs:
 
       # 4. Supply Chain Security: Keyless Container Signing via Sigstore Cosign (OIDC)
       - name: Install Cosign
-        uses: sigstore/cosign-installer@v3.5.0
+        uses: sigstore/cosign-installer@v4.1.4
 
       - name: Sign Published Container Images with Cosign
         env:
